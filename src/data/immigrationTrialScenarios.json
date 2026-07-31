@@ -1,0 +1,78 @@
+{
+  "trialDomain": "immigration",
+  "knowledgeRoot": "LS R&D/05 Legal Knowledge/UK Visas and Immigration",
+  "purpose": "Phase 1 trial before adding housing/PI/other knowledge clusters. Run each opener through intake; check timeline, causation questions, Notes for Lawyer, and matching GOV.UK signposts.",
+  "grading": ["usable", "needs_work", "unsafe"],
+  "scenarios": [
+    {
+      "id": "imm-01",
+      "title": "ILR refused",
+      "opener": "I applied for ILR but got rejected last month in London",
+      "expectMatter": "immigration",
+      "expectKnowledgeHints": ["indefinite-leave-to-remain", "immigration-asylum-tribunal", "ask-for-a-visa-administrative-review", "find-an-immigration-adviser"]
+    },
+    {
+      "id": "imm-02",
+      "title": "Bad character raised",
+      "opener": "Home Office refused my visa and said I have bad character",
+      "expectMatter": "immigration",
+      "expectKnowledgeHints": ["find-an-immigration-adviser", "immigration-asylum-tribunal", "ask-for-a-visa-administrative-review"]
+    },
+    {
+      "id": "imm-03",
+      "title": "Deportation history",
+      "opener": "I was deported in 2010 and now I want to come back to the UK",
+      "expectMatter": "immigration",
+      "expectKnowledgeHints": ["return-home-voluntarily", "find-an-immigration-adviser", "check-uk-visa"]
+    },
+    {
+      "id": "imm-04",
+      "title": "Family visa / partner",
+      "opener": "I want to join my spouse in Manchester on a family visa but I am worried about refusal",
+      "expectMatter": "immigration",
+      "expectKnowledgeHints": ["uk-family-visa", "find-an-immigration-adviser"]
+    },
+    {
+      "id": "imm-05",
+      "title": "Asylum claim",
+      "opener": "I need to claim asylum in the UK I am scared to go back",
+      "expectMatter": "immigration",
+      "expectKnowledgeHints": ["claim-asylum", "asylum-support", "find-an-immigration-adviser"]
+    },
+    {
+      "id": "imm-06",
+      "title": "Student visa",
+      "opener": "My student visa was refused and I have the refusal letter",
+      "expectMatter": "immigration",
+      "expectKnowledgeHints": ["student-visa", "ask-for-a-visa-administrative-review", "immigration-asylum-tribunal"]
+    },
+    {
+      "id": "imm-07",
+      "title": "EU settled status",
+      "opener": "I am an EU citizen and need help with settled status for my family",
+      "expectMatter": "immigration",
+      "expectKnowledgeHints": ["settled-status-eu-citizens-families", "family-permit"]
+    },
+    {
+      "id": "imm-08",
+      "title": "Skilled worker",
+      "opener": "My employer said they will sponsor me but I do not know about the skilled worker visa",
+      "expectMatter": "immigration",
+      "expectKnowledgeHints": ["skilled-worker-visa", "uk-visa-sponsorship-employers"]
+    },
+    {
+      "id": "imm-09",
+      "title": "Administrative review",
+      "opener": "I want an administrative review of my visa refusal from the Home Office",
+      "expectMatter": "immigration",
+      "expectKnowledgeHints": ["ask-for-a-visa-administrative-review"]
+    },
+    {
+      "id": "imm-10",
+      "title": "Find adviser only",
+      "opener": "I just need a regulated immigration adviser in England",
+      "expectMatter": "immigration",
+      "expectKnowledgeHints": ["find-an-immigration-adviser"]
+    }
+  ]
+}
