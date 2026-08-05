@@ -1,4 +1,5 @@
 import type { MatterType, PredictiveChoice, QuestionKind, SessionState } from '../types'
+import { clipPhrase } from './timelineExtract'
 
 export type { QuestionKind, PredictiveChoice }
 
@@ -24,9 +25,7 @@ export interface CausationQuestion {
 }
 
 function clip(text: string, max = 72): string {
-  const t = text.trim().replace(/\s+/g, ' ')
-  if (!t) return ''
-  return t.length > max ? `${t.slice(0, max - 1)}…` : t
+  return clipPhrase(text, max)
 }
 
 /** Best concrete phrase already given by the client — never a vague placeholder if avoidable. */

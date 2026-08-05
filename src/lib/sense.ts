@@ -4,6 +4,7 @@ import {
   extractNarrativeEvents,
   looksLikeMultiBeatNarrative,
   mergeTimelineEvents,
+  summariseToLabel,
 } from './timelineExtract'
 
 const uid = () => Math.random().toString(36).slice(2, 10)
@@ -161,8 +162,7 @@ export function senseDetails(rawInput: string, prev: SessionState): SessionState
     if (extracted.length) {
       events = mergeTimelineEvents(events, extracted)
     } else if (text.length > 24) {
-      const short = text.length > 72 ? `${text.slice(0, 69)}…` : text
-      pushEvent(events, short, text.slice(0, 40), year || relative)
+      pushEvent(events, summariseToLabel(text), text.slice(0, 40), year || relative)
     }
   }
 

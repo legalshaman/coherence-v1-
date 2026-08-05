@@ -2,6 +2,7 @@ import type { Prompt, SessionState } from '../types'
 import { buildQuestionForGap, openCausationGaps } from './causation'
 import { maximiseLocalCoherence } from './coherence'
 import { proposeLegalFrames } from './frames'
+import { clipPhrase } from './timelineExtract'
 
 /** Higher = ask sooner. Coherence constraints outrank generic early gaps. */
 const CONSTRAINT_PRIORITY: Record<string, number> = {
@@ -172,7 +173,7 @@ export function nextPrompt(session: SessionState): Prompt {
   if (session.matterType === 'unknown' && !session.answeredPromptIds.includes('matter')) {
     const opener = session.rawInputs[0]?.trim()
     const hook = opener
-      ? `You wrote “${opener.length > 64 ? `${opener.slice(0, 63)}…` : opener}”.`
+      ? `You wrote “${clipPhrase(opener, 64)}”.`
       : 'From your first message,'
     return {
       id: 'matter',

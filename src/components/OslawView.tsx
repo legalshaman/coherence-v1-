@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { SessionState } from '../types'
 import type { LegalFrame } from '../lib/frames'
 import { matchOslawCourse, type OslawCourse } from '../lib/wiki'
 import { enhanceRightsSummaryWithLlm } from '../lib/oslawSummary'
 import type { RightsSummary } from '../lib/oslawRights'
+import { buildAnswerPackage, type AnswerPackage } from '../lib/answerPackage'
 import './OslawView.css'
 
 interface Props {
@@ -13,11 +14,101 @@ interface Props {
   onFindHelp: () => void
 }
 
+function AnswerPackBlock({ pack }: { pack: AnswerPackage }) {
+  return (
+    <section className="oslaw__answer-pack" aria-label="Structured recommendation">
+      <h2 className="oslaw__rights-title">Answer</h2>
+      <p className="oslaw__rights-overview">{pack.answerOverview}</p>
+      {!pack.citation.ok && (
+        <p className="oslaw__citation-fail">
+          Citation check failed — hiding unverified bullets. Issues:{' '}
+          {pack.citation.issues.map((i) => i.code).join(', ')}
+        </p>
+      )}
+      {pack.citation.ok && (
+        <ul className="oslaw__rights-list">
+          {pack.bullets.map((b, i) => (
+            <li key={`${i}-${b.sourceUrl}`}>
+              <span>{b.text}</span>
+              <a className="oslaw__rights-cite" href={b.sourceUrl} target="_blank" rel="noreferrer">
+                {b.sourceTitle} →
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <h2 className="oslaw__related-title">Relevant wiki pages</h2>
+      <ul className="oslaw__wiki-list">
+        {pack.wikiPages.map((w) => (
+          <li key={w.path}>
+            <span className="oslaw__wiki-tier">{w.tier}</span> {w.title}
+            <span className="oslaw__wiki-path">{w.path}</span>
+          </li>
+        ))}
+      </ul>
+
+      <h2 className="oslaw__related-title">Free help first</h2>
+      <ul className="oslaw__rights-list">
+        {pack.freeHelp.map((h) => (
+          <li key={h.url}>
+            <span>
+              <strong>{h.title}</strong> — {h.blurb}
+            </span>
+            <a className="oslaw__rights-cite" href={h.url} target="_blank" rel="noreferrer">
+              Open →
+            </a>
+          </li>
+        ))}
+      </ul>
+
+      <h2 className="oslaw__related-title">Recommended firms</h2>
+      {pack.recommendedFirms.length === 0 ? (
+        <p className="oslaw__firm-empty">
+          No firms listed — need 5+ indexed topic articles in the recommendations index, after free help.
+          Use <strong>Find people to help</strong> for live SRA / signposts.
+        </p>
+      ) : (
+        <ul className="oslaw__rights-list">
+          {pack.recommendedFirms.map((f) => (
+            <li key={f.directoryUrl}>
+              <span>
+                {f.name} — {f.note}
+              </span>
+              <a className="oslaw__rights-cite" href={f.directoryUrl} target="_blank" rel="noreferrer">
+                Directory →
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <h2 className="oslaw__related-title">Source documents</h2>
+      <ul>
+        {pack.sources.map((s) => (
+          <li key={s.url + s.title}>
+            <a href={s.url} target="_blank" rel="noreferrer">
+              {s.title}
+            </a>
+            <span className="oslaw__related-kind">{s.kind}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="oslaw__policy-note">{pack.policyNote}</p>
+    </section>
+  )
+}
+
 export function OslawView({ session, frames = [], onBack, onFindHelp }: Props) {
   const [course, setCourse] = useState<OslawCourse | null>(null)
   const [rights, setRights] = useState<RightsSummary | null>(null)
   const [loading, setLoading] = useState(true)
   const [sharpening, setSharpening] = useState(false)
+  const answerPack: AnswerPackage = useMemo(
+    () => buildAnswerPackage(session, frames),
+    [session, frames],
+  )
+  const showAnswerPack = Boolean(answerPack.matchedTopicId && answerPack.bullets.length)
 
   useEffect(() => {
     let cancelled = false
@@ -55,20 +146,35 @@ export function OslawView({ session, frames = [], onBack, onFindHelp }: Props) {
         </button>
         <div>
           <p className="oslaw__eyebrow">OSLAW · open-source legal research</p>
-          <h1 className="oslaw__title">Your rights &amp; what you can do next</h1>
+          <h1 className="oslaw__title">Overview &amp; recommendation</h1>
           <p className="oslaw__lead">
-            Rights summary from matched wiki sources, then concrete next steps — not legal advice.
+            Structured answer from curated wiki + primary law (where we have a spine), then free help —
+            not legal advice.
           </p>
         </div>
       </header>
 
       {loading && <p className="oslaw__status">Matching wiki pathways…</p>}
 
-      {!loading && !course && (
+      {!loading && !course && !showAnswerPack && (
         <p className="oslaw__status">
           No wiki pathway matched yet. Add a clearer situation description, or find people to help
           instead.
         </p>
+      )}
+
+      {!loading && showAnswerPack && !course && (
+        <div className="oslaw__body">
+          <AnswerPackBlock pack={answerPack} />
+          <div className="oslaw__actions">
+            <button type="button" className="oslaw__btn oslaw__btn--primary" onClick={onFindHelp}>
+              Find people to help
+            </button>
+            <button type="button" className="oslaw__btn" onClick={onBack}>
+              Add more to your story
+            </button>
+          </div>
+        </div>
       )}
 
       {course && rights && (
@@ -104,9 +210,12 @@ export function OslawView({ session, frames = [], onBack, onFindHelp }: Props) {
             </section>
           )}
 
+          {showAnswerPack && <AnswerPackBlock pack={answerPack} />}
           <section className="oslaw__rights" aria-live="polite">
             <div className="oslaw__rights-head">
-              <h2 className="oslaw__rights-title">Your rights (from open sources)</h2>
+              <h2 className="oslaw__rights-title">
+                {showAnswerPack ? 'Pathway rights (wiki match)' : 'Your rights (from open sources)'}
+              </h2>
               <span className="oslaw__rights-origin">
                 {sharpening
                   ? 'Sharpening from wiki…'

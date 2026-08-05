@@ -7,6 +7,7 @@
  */
 import type { SessionState } from '../types'
 import type { LegalFrame } from './frames'
+import { clipPhrase } from './timelineExtract'
 
 /** Lightweight wiki / guidance node for the session graph. */
 export interface WikiCandidate {
@@ -69,9 +70,7 @@ function corpus(session: SessionState): string {
 }
 
 function clip(text: string, max = 72): string {
-  const t = text.trim().replace(/\s+/g, ' ')
-  if (!t) return ''
-  return t.length > max ? `${t.slice(0, max - 1)}…` : t
+  return clipPhrase(text, max)
 }
 
 /** Soft mutual exclusions — negative edges between frames, not hard bans. */

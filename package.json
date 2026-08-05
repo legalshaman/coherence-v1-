@@ -24,6 +24,7 @@
     "test:phase4": "node scripts/test-phase4.mjs",
     "eval:interactive": "node scripts/eval-interactive-loop.mjs",
     "eval:lay": "node scripts/eval-lay-person.mjs",
+    "eval:remedy": "node scripts/eval-remedy-overview.mjs",
     "test": "node scripts/test-phase2.mjs && node scripts/test-phase3.mjs && node scripts/test-phase4.mjs",
     "audit": "node scripts/audit.mjs",
     "audit:json": "node scripts/audit.mjs --json"

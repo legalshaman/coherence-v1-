@@ -27,14 +27,15 @@ export const OSLAW_RIGHTS: Record<
 > = {
   'pathway-faulty-goods': {
     overview:
-      'When you buy goods or pay for a service in the UK, consumer law usually expects them to be of satisfactory quality, as described, and fit for purpose. For used cars, Citizens Advice publishes both a rights page and an interactive decision tree (trader vs private seller) that walks through repair, rejection, and refund options. A warranty or guarantee, if offered, usually sits alongside those rights rather than replacing them.',
+      'When you buy goods from a trader in the UK, the Consumer Rights Act 2015 usually requires satisfactory quality, fitness for purpose, and match to description. For used cars, remedies follow a ladder: short-term reject (about 30 days) → repair/replacement → final reject or price reduction after one failed repair. Citizens Advice frames trader vs private seller and process; statute sections on legislation.gov.uk are decisive for repair/reject/deduction-for-use.',
     bullets: [
-      'Goods must generally be of satisfactory quality, as described, and fit for the purpose made known to the trader.',
-      'For many purchases there is a short period where you may reject faulty goods and seek a refund; after that, repair or replacement is often the first remedy open sources describe.',
-      'For used cars, CAB’s decision tree starts with where you bought the car (trader or private seller) — rights differ between those routes.',
-      'You may not have a remedy if you were told about the fault, should have spotted it on inspection, caused it, or it is fair wear and tear (per CAB used-car guidance).',
-      'A warranty or guarantee (if offered) can sit alongside these rights — it does not usually replace them.',
-      'Putting the problem in writing to the trader / dealer is the usual first step before escalation.',
+      'Goods must generally be of satisfactory quality, as described, and fit for the purpose made known to the trader (CRA ss.9–11).',
+      'Short-term right to reject is usually within 30 days of delivery; a repair request can pause that clock (CRA s.22).',
+      'After that, repair or replacement within a reasonable time without significant inconvenience is often first (CRA s.23).',
+      'After one failed repair/replacement, you may choose price reduction or final reject — not both (CRA s.24(5)–(7)).',
+      'On final reject of a motor vehicle, a use deduction may apply even within 6 months (CRA s.24(10)).',
+      'Within 6 months, a lack of conformity is generally treated as present at delivery unless the trader proves otherwise (CRA s.19).',
+      'A warranty sits alongside CRA rights — it does not usually replace them.',
     ],
   },
   'pathway-refund-cancel': {

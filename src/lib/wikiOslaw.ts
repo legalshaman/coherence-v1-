@@ -8,6 +8,7 @@ import { RIGHTS_CAVEAT } from './oslawRights'
 import { OSLAW_GENERIC_PLAYBOOK, OSLAW_PLAYBOOKS } from './oslawPlaybooks'
 import type { SourceSnippet } from './oslawSummary'
 import type { OslawCourseStep, WikiCatalogue, WikiDomainId, WikiPage } from './wiki'
+import { tidySentence } from './timelineExtract'
 
 export type OslawRightsBullet = {
   text: string
@@ -100,7 +101,7 @@ export function buildRightsFromWiki(
     if (!line) continue
     if (bullets.some((b) => b.text.includes(line.slice(0, 30)))) continue
     bullets.push({
-      text: line.trim().slice(0, 220) + (line.length > 220 ? '…' : ''),
+      text: tidySentence(line),
       sourceTitle: topic.title,
       sourceUrl: topic.primaryUrl,
     })
@@ -112,7 +113,7 @@ export function buildRightsFromWiki(
     const line = s.preview.split(/[.!?]/).find((p) => p.trim().length > 40)
     if (!line) continue
     bullets.push({
-      text: line.slice(0, 220) + (line.length > 220 ? '…' : ''),
+      text: tidySentence(line),
       sourceTitle: s.title,
       sourceUrl: s.url,
     })

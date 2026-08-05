@@ -6,6 +6,7 @@ import {
   type RightsBullet,
   type RightsSummary,
 } from './oslawRights'
+import { tidySentence } from './timelineExtract'
 
 export type SourceSnippet = {
   title: string
@@ -104,7 +105,7 @@ export function buildHeuristicRightsSummary(
     const line = s.preview.split(/[.!?]/).map((p) => p.trim()).find((p) => p.length > 40)
     if (!line) continue
     bullets.push({
-      text: line.slice(0, 220) + (line.length > 220 ? '…' : ''),
+      text: tidySentence(line),
       sourceTitle: s.title,
       sourceUrl: s.url,
     })

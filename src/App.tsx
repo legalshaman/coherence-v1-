@@ -14,6 +14,7 @@ import { ClosingNextSteps } from './components/ClosingNextSteps'
 import { OslawView } from './components/OslawView'
 import { SraOrganisationView } from './components/SraOrganisationView'
 import { createInitialSession, senseDetails } from './lib/sense'
+import { summariseToLabel } from './lib/timelineExtract'
 import { nextPrompt } from './lib/questions'
 import { predictiveOptions } from './lib/options'
 import { computeProgress, computeServiceConfidence } from './lib/slots'
@@ -56,14 +57,14 @@ function applyGapAnswer(promptId: string, value: string, next: SessionState): Se
       return {
         ...next,
         howCaused: next.howCaused ? `${next.howCaused}; ${v}` : v,
-        events: pushEvent(next.events, `Mechanism: ${v.length > 48 ? `${v.slice(0, 45)}…` : v}`, v),
+        events: pushEvent(next.events, `Mechanism: ${summariseToLabel(v, 56)}`, v),
       }
     case 'gap_breach':
     case 'gap_refusal_reason':
       return {
         ...next,
         howCaused: v,
-        events: pushEvent(next.events, `Cause: ${v.length > 56 ? `${v.slice(0, 53)}…` : v}`, v),
+        events: pushEvent(next.events, `Cause: ${summariseToLabel(v, 60)}`, v),
       }
     case 'gap_responsible': {
       let parties: Party[] = [...next.parties]
@@ -89,7 +90,7 @@ function applyGapAnswer(promptId: string, value: string, next: SessionState): Se
       return { ...next, parties, events: pushEvent(next.events, `Work status: ${v}`, v) }
     }
     case 'gap_harm':
-      return { ...next, events: pushEvent(next.events, `Harm: ${v.length > 56 ? `${v.slice(0, 53)}…` : v}`, v) }
+      return { ...next, events: pushEvent(next.events, `Harm: ${summariseToLabel(v, 60)}`, v) }
     case 'gap_aftermath':
     case 'gap_housing_trigger':
       return next
@@ -130,7 +131,7 @@ function applyGapAnswer(promptId: string, value: string, next: SessionState): Se
         return { ...next, answeredPromptIds: Array.from(new Set([...next.answeredPromptIds, 'documents', 'gap_evidence'])) }
       }
       const docs = [...next.documents]
-      if (v && !docs.includes(v)) docs.push(v.length > 60 ? `${v.slice(0, 57)}…` : v)
+      if (v && !docs.includes(v)) docs.push(summariseToLabel(v, 64))
       return { ...next, documents: docs }
     }
     case 'gap_goal':
@@ -151,12 +152,12 @@ function applyGapAnswer(promptId: string, value: string, next: SessionState): Se
     case 'constraint_decision_date':
       return {
         ...next,
-        events: pushEvent(next.events, `Decision timing: ${v.length > 48 ? `${v.slice(0, 45)}…` : v}`, v),
+        events: pushEvent(next.events, `Decision timing: ${summariseToLabel(v, 56)}`, v),
       }
     case 'constraint_decision_letter':
       return {
         ...next,
-        documents: next.documents.includes(v) ? next.documents : [...next.documents, v.length > 60 ? `${v.slice(0, 57)}…` : v],
+        documents: next.documents.includes(v) ? next.documents : [...next.documents, summariseToLabel(v, 64)],
       }
     case 'constraint_leave_status':
     case 'constraint_family_link':
@@ -165,7 +166,7 @@ function applyGapAnswer(promptId: string, value: string, next: SessionState): Se
     case 'constraint_character_detail':
       return {
         ...next,
-        events: pushEvent(next.events, v.length > 72 ? `${v.slice(0, 69)}…` : v, v),
+        events: pushEvent(next.events, summariseToLabel(v), v),
       }
     case 'matter': {
       if (/immig|ilr|visa/.test(lower)) return { ...next, matterType: 'immigration' }

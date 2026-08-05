@@ -16,9 +16,23 @@ const EVENT_PATTERNS = [
   { re: /fired|dismiss|sacked/i, label: 'Dismissal / job loss' },
   { re: /unpaid wages|hasn'?t paid|wage.*not paid/i, label: 'Unpaid wages raised' },
   { re: /\bbought\b.*\b(car|vehicle)\b|\bpurchased\b.*\b(car|vehicle)\b/i, label: 'Purchased vehicle' },
-  { re: /fault codes?|battery died|battery.*fault|broke down|not as described/i, label: 'Vehicle fault reported' },
+  { re: /board computer|\becu\b|electrical fault/i, label: 'Electrical / board computer fault' },
+  {
+    re: /still (?:broken|faulty|not fixed|not working)|didn'?t fix|not been fixed|hasn'?t been fixed|came back|returned after/i,
+    label: 'Fault persisted after repair',
+  },
+  {
+    re: /took (?:it|the car|the vehicle) back|went back to (?:the )?(?:mechanic|garage|dealer)|back to (?:the )?(?:mechanic|garage|dealer)/i,
+    label: 'Returned vehicle to trader',
+  },
+  {
+    re: /fault codes?|battery died|battery.*fault|broke down|not as described|discovered faults?|found faults?/i,
+    label: 'Vehicle fault reported',
+  },
   { re: /replaced.*battery|rectif|repaired|fixed.*car/i, label: 'Repair or replacement attempted' },
   { re: /refus.*fix|won'?t fix|rejected.*claim|refuse to fix|refuse to repair/i, label: 'Trader refused remedy' },
+  { re: /misunderstanding/i, label: 'Dealer claimed a misunderstanding' },
+  { re: /paid for (?:the )?(?:battery|repair|part)/i, label: 'Paid for repair / parts' },
   { re: /complain|wrote (to|a letter)|sent a letter|template letter/i, label: 'Complaint raised' },
   { re: /warrant|guarantee/i, label: 'Warranty / guarantee raised' },
   { re: /bailiff|enforcement agent/i, label: 'Bailiff / enforcement contact' },
@@ -36,14 +50,93 @@ function uid() {
   return Math.random().toString(36).slice(2, 10)
 }
 
+const DURATION =
+  /\b(?:after|within|about|around|some)?\s?\d+\s+(?:day|week|month|year)s?\b(?:\s+(?:later|ago|after|on))?/i
+
 function extractDate(chunk) {
   const month = chunk.match(MONTH_DATE)?.[0]
   if (month) return month
   const year = chunk.match(/\b((?:19|20)\d{2})\b/)?.[0]
   if (year) return year
-  return chunk.match(
+  const relative = chunk.match(
     /\b(last week|yesterday|today|last month|this year|two weeks ago|few weeks ago|last year|recently|earlier this year)\b/i,
   )?.[0]
+  if (relative) return relative
+  return chunk.match(DURATION)?.[0]?.trim()
+}
+
+const LABEL_MAX = 78
+const LABEL_MIN = 24
+
+const LEADING_FILLER =
+  /^(?:so|and|but|then|also|anyway|well|basically|actually|however|now|firstly|first|next|after that|at the time|long story short|to be honest|obviously|essentially)\b[,\s]+/i
+
+const DANGLING = new Set([
+  'and', 'but', 'so', 'or', 'nor', 'yet', 'the', 'a', 'an', 'to', 'of', 'for', 'with', 'that',
+  'which', 'who', 'whom', 'if', 'we', 'they', 'he', 'she', 'it', 'i', 'you', 'was', 'were', 'is',
+  'are', 'be', 'been', 'being', 'had', 'has', 'have', 'did', 'do', 'does', 'on', 'in', 'at', 'by',
+  'from', 'as', 'after', 'before', 'when', 'while', 'because', 'since', 'about', 'our', 'their',
+  'his', 'her', 'my', 'this', 'these', 'those', 'there', 'said', 'told', 'up', 'out', 'off', 'into',
+  'over', 'than', 'then', 'still', 'also', 'very', 'just', 'not', 'no',
+])
+
+const STRONG_BREAK =
+  /,\s|;\s|\s—\s|\s–\s|\s\b(?:and|but|so|because|which|who|that|after|when|while|since|though|although|if|unless|until)\b\s/gi
+
+const WEAK_BREAK = /\s\b(?:to|for|about|with|from)\b\s/gi
+
+function breakPoints(window, re, min) {
+  const points = []
+  re.lastIndex = 0
+  let match
+  while ((match = re.exec(window)) !== null) {
+    if (match.index >= min) points.push(match.index)
+  }
+  return points
+}
+
+function stripDangling(value) {
+  let out = value.trim().replace(/[\s,;:—–-]+$/, '')
+  for (;;) {
+    const match = out.match(/\s([A-Za-z']+)$/)
+    if (!match || match.index === undefined) break
+    if (!DANGLING.has(match[1].toLowerCase())) break
+    out = out.slice(0, match.index).trim().replace(/[\s,;:—–-]+$/, '')
+  }
+  return out
+}
+
+function capitalise(value) {
+  return value ? value[0].toUpperCase() + value.slice(1) : value
+}
+
+export function summariseToLabel(input, max = LABEL_MAX) {
+  let text = input.replace(/\s+/g, ' ').trim().replace(/^[,.\s]+/, '')
+  for (let i = 0; i < 3; i += 1) {
+    const stripped = text.replace(LEADING_FILLER, '').trim()
+    if (stripped === text) break
+    text = stripped
+  }
+  text = text.replace(/[.!?]+$/, '').trim()
+  if (!text) return ''
+  if (text.length <= max) return capitalise(text)
+
+  const window = text.slice(0, max + 1)
+  const candidates = [
+    ...breakPoints(window, STRONG_BREAK, LABEL_MIN).reverse(),
+    ...breakPoints(window, WEAK_BREAK, LABEL_MIN).reverse(),
+  ]
+
+  for (const index of candidates) {
+    const candidate = text.slice(0, index).trim().replace(/[\s,;:—–-]+$/, '')
+    if (candidate.length < LABEL_MIN) continue
+    if (stripDangling(candidate) === candidate) return capitalise(candidate)
+  }
+
+  const cut = text.slice(0, max)
+  const lastSpace = cut.lastIndexOf(' ')
+  const trimmed = stripDangling(lastSpace > LABEL_MIN ? cut.slice(0, lastSpace) : cut)
+  return capitalise(trimmed || text.slice(0, max).trim())
 }
 
 export function splitNarrativeBeats(text) {
@@ -68,11 +161,7 @@ function labelBeat(beat) {
   for (const { re, label } of EVENT_PATTERNS) {
     if (re.test(beat)) return label
   }
-  const trimmed = beat.replace(/^[,.\s]+|[,.\s]+$/g, '')
-  if (trimmed.length <= 72) return trimmed
-  const cut = trimmed.slice(0, 72)
-  const lastSpace = cut.lastIndexOf(' ')
-  return (lastSpace > 36 ? cut.slice(0, lastSpace) : cut) + '…'
+  return summariseToLabel(beat)
 }
 
 function isDuplicate(existing, candidate) {
@@ -95,6 +184,7 @@ export function extractNarrativeEvents(text) {
 
   for (const beat of beats) {
     const label = labelBeat(beat)
+    if (!label) continue
     const key = label.toLowerCase()
     if (seenLabels.has(key)) continue
     seenLabels.add(key)
