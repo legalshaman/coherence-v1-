@@ -22,12 +22,15 @@ export type MatterType =
   | 'conveyancing'
   | 'employment'
   | 'family'
+  | 'debt'
+  | 'consumer'
+  | 'crime'
   | 'other'
   | 'unknown'
 
 export type Jurisdiction = 'EnglandWales' | 'Scotland' | 'NorthernIreland' | 'Unknown'
 
-export type Mode = 'browse' | 'dispute' | 'info' | 'urgent' | 'unknown'
+export type Mode = 'browse' | 'dispute' | 'info' | 'research' | 'urgent' | 'unknown'
 
 export interface TimelineEvent {
   id: string

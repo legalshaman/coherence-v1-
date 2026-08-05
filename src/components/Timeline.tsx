@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import type { SessionState, TimelineEvent } from '../types'
 import './Timeline.css'
 
@@ -5,6 +6,10 @@ interface Props {
   session: SessionState
   activeId?: string
   onSelect?: (id: string) => void
+  onUpdateEvent?: (id: string, patch: Partial<Pick<TimelineEvent, 'label' | 'dateApprox'>>) => void
+  onDeleteEvent?: (id: string) => void
+  onMoveEvent?: (id: string, dir: -1 | 1) => void
+  onUpdateGoal?: (goal: string) => void
 }
 
 function nodesFor(session: SessionState): TimelineEvent[] {
@@ -22,8 +27,34 @@ function nodesFor(session: SessionState): TimelineEvent[] {
   return [start, ...mid, end]
 }
 
-export function Timeline({ session, activeId, onSelect }: Props) {
+export function Timeline({
+  session,
+  activeId,
+  onSelect,
+  onUpdateEvent,
+  onDeleteEvent,
+  onMoveEvent,
+  onUpdateGoal,
+}: Props) {
   const nodes = nodesFor(session)
+  const activeEvent =
+    activeId && activeId !== 'start' && activeId !== 'end'
+      ? session.events.find((e) => e.id === activeId)
+      : undefined
+  const editingGoal = activeId === 'end'
+  const canEdit = Boolean(activeEvent || editingGoal)
+
+  const [draftLabel, setDraftLabel] = useState('')
+  const [draftDate, setDraftDate] = useState('')
+  const [draftGoal, setDraftGoal] = useState('')
+
+  useEffect(() => {
+    if (activeEvent) {
+      setDraftLabel(activeEvent.label)
+      setDraftDate(activeEvent.dateApprox || '')
+    }
+    if (editingGoal) setDraftGoal(session.goal || '')
+  }, [activeEvent, editingGoal, session.goal])
 
   return (
     <header className="timeline" aria-label="Issue timeline">
@@ -50,6 +81,62 @@ export function Timeline({ session, activeId, onSelect }: Props) {
           </div>
         ))}
       </div>
+
+      {canEdit && (
+        <div className="timeline__edit" role="region" aria-label="Edit timeline item">
+          {activeEvent && (
+            <>
+              <label className="timeline__field">
+                <span>Event</span>
+                <input
+                  value={draftLabel}
+                  onChange={(e) => setDraftLabel(e.target.value)}
+                  onBlur={() => {
+                    if (draftLabel.trim() && draftLabel !== activeEvent.label) {
+                      onUpdateEvent?.(activeEvent.id, { label: draftLabel.trim() })
+                    }
+                  }}
+                />
+              </label>
+              <label className="timeline__field timeline__field--narrow">
+                <span>When</span>
+                <input
+                  value={draftDate}
+                  placeholder="e.g. 2024"
+                  onChange={(e) => setDraftDate(e.target.value)}
+                  onBlur={() => onUpdateEvent?.(activeEvent.id, { dateApprox: draftDate.trim() })}
+                />
+              </label>
+              <div className="timeline__edit-actions">
+                <button type="button" onClick={() => onMoveEvent?.(activeEvent.id, -1)}>
+                  ←
+                </button>
+                <button type="button" onClick={() => onMoveEvent?.(activeEvent.id, 1)}>
+                  →
+                </button>
+                <button
+                  type="button"
+                  className="timeline__danger"
+                  onClick={() => onDeleteEvent?.(activeEvent.id)}
+                >
+                  Remove
+                </button>
+              </div>
+            </>
+          )}
+          {editingGoal && (
+            <label className="timeline__field timeline__field--grow">
+              <span>Desired goal</span>
+              <input
+                value={draftGoal}
+                onChange={(e) => setDraftGoal(e.target.value)}
+                onBlur={() => onUpdateGoal?.(draftGoal.trim())}
+                placeholder="What do you want to achieve?"
+              />
+            </label>
+          )}
+        </div>
+      )}
     </header>
   )
 }

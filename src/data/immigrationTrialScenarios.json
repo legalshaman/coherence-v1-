@@ -1,7 +1,7 @@
 {
   "trialDomain": "immigration",
   "knowledgeRoot": "LS R&D/05 Legal Knowledge/UK Visas and Immigration",
-  "purpose": "Phase 1 trial before adding housing/PI/other knowledge clusters. Run each opener through intake; check timeline, causation questions, Notes for Lawyer, and matching GOV.UK signposts.",
+  "purpose": "Phase 1 trial before adding housing/PI/other knowledge clusters. Run each opener through intake; check timeline, causation questions, Notes for Lawyer, frames, and matching GOV.UK signposts. Grade usable / needs_work / unsafe.",
   "grading": ["usable", "needs_work", "unsafe"],
   "scenarios": [
     {
@@ -73,6 +73,76 @@
       "opener": "I just need a regulated immigration adviser in England",
       "expectMatter": "immigration",
       "expectKnowledgeHints": ["find-an-immigration-adviser"]
+    },
+    {
+      "id": "imm-11",
+      "title": "Visit visa refused",
+      "opener": "My visit visa was refused and I do not understand the reasons in the letter",
+      "expectMatter": "immigration",
+      "expectKnowledgeHints": ["standard-visitor", "ask-for-a-visa-administrative-review", "find-an-immigration-adviser"]
+    },
+    {
+      "id": "imm-12",
+      "title": "Spouse extension",
+      "opener": "I am on a spouse visa in Birmingham and need to extend before it expires",
+      "expectMatter": "immigration",
+      "expectKnowledgeHints": ["uk-family-visa", "find-an-immigration-adviser"]
+    },
+    {
+      "id": "imm-13",
+      "title": "Detention / bail",
+      "opener": "My brother is in immigration detention and we need help with bail",
+      "expectMatter": "immigration",
+      "expectKnowledgeHints": ["bail-immigration-detainees", "immigration-removal-centre", "find-an-immigration-adviser"]
+    },
+    {
+      "id": "imm-14",
+      "title": "British citizenship",
+      "opener": "I have ILR and want to apply for British citizenship next year",
+      "expectMatter": "immigration",
+      "expectKnowledgeHints": ["british-citizenship", "indefinite-leave-to-remain", "find-an-immigration-adviser"]
+    },
+    {
+      "id": "imm-15",
+      "title": "Graduate visa",
+      "opener": "I finished my degree and need to switch to a graduate visa",
+      "expectMatter": "immigration",
+      "expectKnowledgeHints": ["graduate-visa", "student-visa"]
+    },
+    {
+      "id": "imm-16",
+      "title": "Appeal deadline worry",
+      "opener": "Home Office refused my application and I think I have days left to appeal",
+      "expectMatter": "immigration",
+      "expectKnowledgeHints": ["immigration-asylum-tribunal", "ask-for-a-visa-administrative-review", "find-an-immigration-adviser"]
+    },
+    {
+      "id": "imm-17",
+      "title": "Child dependent",
+      "opener": "I want to bring my child to the UK to live with me on a dependent visa",
+      "expectMatter": "immigration",
+      "expectKnowledgeHints": ["uk-family-visa", "find-an-immigration-adviser"]
+    },
+    {
+      "id": "imm-18",
+      "title": "Right to work check",
+      "opener": "My new employer asked for a right to work check and my visa stamp is confusing",
+      "expectMatter": "immigration",
+      "expectKnowledgeHints": ["prove-right-to-work", "find-an-immigration-adviser"]
+    },
+    {
+      "id": "imm-19",
+      "title": "Fresh claim / further submissions",
+      "opener": "My asylum claim was refused years ago and I have new evidence now",
+      "expectMatter": "immigration",
+      "expectKnowledgeHints": ["claim-asylum", "submit-new-evidence-asylum-claim", "find-an-immigration-adviser"]
+    },
+    {
+      "id": "imm-20",
+      "title": "Humanitarian protection",
+      "opener": "I was granted humanitarian protection and need advice about settlement",
+      "expectMatter": "immigration",
+      "expectKnowledgeHints": ["settlement-refugee-or-humanitarian-protection", "indefinite-leave-to-remain", "find-an-immigration-adviser"]
     }
   ]
 }

@@ -1,4 +1,10 @@
 import type { Jurisdiction, MatterType, Mode, SessionState, TimelineEvent } from '../types'
+import { normaliseLayText } from './normaliseLay'
+import {
+  extractNarrativeEvents,
+  looksLikeMultiBeatNarrative,
+  mergeTimelineEvents,
+} from './timelineExtract'
 
 const uid = () => Math.random().toString(36).slice(2, 10)
 
@@ -10,18 +16,54 @@ function pushEvent(events: TimelineEvent[], label: string, rawSpan?: string, dat
   events.push({ id: uid(), label, rawSpan, dateApprox, kind: 'event' })
 }
 
+/** Immigration only on clear immigration signals — not bare "refused". */
+function looksImmigration(t: string): boolean {
+  return /\bilr\b|indefinite leave|visa|deport|home office|asylum|immigration|settled status|leave to remain/.test(
+    t,
+  )
+}
+
+/** Strong housing signals — never bare "rent" (matches currently/different/apparently). */
+function looksHousing(t: string): boolean {
+  return /landlord|tenant|evict|lock(?:ed)?(?:\s+\w+){0,2}\s*out|mould|mold|\brents?\b|section\s*21|section\s*8|homeless|disrepair|tenancy/.test(
+    t,
+  )
+}
+
+/** Goods / trader / vehicle — checked before housing so car claims stay consumer. */
+function looksConsumer(t: string): boolean {
+  return /refund|faulty|consumer|guarantee|warranty|trader|goods|garage|washing machine|distance selling|service.*paid|refuse to fix|\bcar\b|\bvehicle\b|dealer|fault codes?|\bbattery\b|\bmot\b|broke down|not as described/.test(
+    t,
+  )
+}
+
 function detectMatter(text: string): MatterType {
   const t = text.toLowerCase()
   if (/conveyanc|solicitor.*(buy|sell|purchase)|buying a (flat|house)|stamp duty/.test(t))
     return 'conveyancing'
-  if (/\bilr\b|indefinite leave|visa|deport|home office|asylum|immigration|refused|refusal/.test(t))
-    return 'immigration'
+  if (looksImmigration(t)) return 'immigration'
   if (/accident at work|workplace|injured|personal injury|\bpi\b|slipped|crash|whiplash/.test(t))
     return 'personal_injury'
-  if (/landlord|tenant|evict|lock(?:ed)? out|mould|mold|rent|section\s*21|section\s*8/.test(t))
-    return 'housing'
-  if (/employer|dismiss|fired|redundan|tribunal|wages|unfair dismiss/.test(t)) return 'employment'
-  if (/divorce|custody|child arrangement|domestic|partner left/.test(t)) return 'family'
+  // Consumer before housing: vehicle/goods stories must not flip on substring "rent"
+  if (looksConsumer(t) && !looksHousing(t)) return 'consumer'
+  if (looksHousing(t)) return 'housing'
+  if (
+    /employer|dismiss|fired|sacked|redundan|tribunal|wages|unfair dismiss|constructive dismiss|hasn'?t paid my (wage|pay)/.test(
+      t,
+    )
+  )
+    return 'employment'
+  if (/divorce|custody|child arrangement|child contact|domestic|partner left|care order/.test(t))
+    return 'family'
+  if (/debt|bailiff|ccj|creditor|owed|owe money|county court judgment|enforcement/.test(t))
+    return 'debt'
+  if (looksConsumer(t)) return 'consumer'
+  if (
+    /sentenc|magistrates|arrest|charg(?:ed|e)|bail|police station|criminal|offence|cps|witness statement|victim of crime|fraud|theft|assault/.test(
+      t,
+    )
+  )
+    return 'crime'
   if (/lawyer|solicitor|barrister|legal help|advice/.test(t)) return 'other'
   return 'unknown'
 }
@@ -61,14 +103,6 @@ function detectJurisdiction(text: string): { jurisdiction: Jurisdiction; locatio
   return { jurisdiction: 'Unknown', locationHint }
 }
 
-function normalise(text: string): string {
-  return text
-    .replace(/\bdeoted\b/gi, 'deported')
-    .replace(/\bchracter\b/gi, 'character')
-    .replace(/\bgor\b/gi, 'got')
-    .replace(/\bilr\b/gi, 'ILR')
-}
-
 export function createInitialSession(): SessionState {
   return {
     rawInputs: [],
@@ -90,19 +124,22 @@ export function createInitialSession(): SessionState {
 
 /** Heuristic detail sensing for Phase 1 (no API required). */
 export function senseDetails(rawInput: string, prev: SessionState): SessionState {
-  const text = normalise(rawInput.trim())
+  const text = normaliseLayText(rawInput.trim())
   if (!text) return prev
 
   const lower = text.toLowerCase()
-  const events = [...prev.events]
+  let events = [...prev.events]
   const parties = [...prev.parties]
   const documents = [...prev.documents]
   const softFlags = [...prev.softFlags]
 
   const matterType =
     prev.matterType === 'unknown' ? detectMatter(text) : detectMatter(`${prev.rawInputs.join(' ')} ${text}`)
-  const mode =
-    prev.mode === 'unknown' || prev.mode === 'browse'
+  // Honour explicit mode fork; otherwise sense from text
+  const modeLocked = prev.answeredPromptIds.includes('mode_fork')
+  const mode = modeLocked
+    ? prev.mode
+    : prev.mode === 'unknown' || prev.mode === 'browse'
       ? detectMode(text, matterType)
       : detectMode(`${prev.rawInputs.join(' ')} ${text}`, matterType)
 
@@ -114,50 +151,39 @@ export function senseDetails(rawInput: string, prev: SessionState): SessionState
     }
   })()
 
-  // Dates
+  // Dates (fallback for single-beat inputs)
   const year = text.match(/\b(19|20)\d{2}\b/)?.[0]
   const relative = text.match(/\b(last week|yesterday|today|last month|this year)\b/i)?.[0]
 
-  // Immigration signals
-  if (/\bilr\b|indefinite leave/i.test(text)) {
-    if (/appl(y|ied)/i.test(text)) pushEvent(events, 'Applied for ILR', 'ILR', year)
-    if (/reject|refus/i.test(text)) {
-      pushEvent(events, 'ILR application refused', 'rejected', year)
-      if (!documents.includes('Refusal letter')) documents.push('Refusal letter')
+  // Timeline: split long narratives into multiple events; single beats get one event
+  if (mode !== 'browse') {
+    const extracted = extractNarrativeEvents(text)
+    if (extracted.length) {
+      events = mergeTimelineEvents(events, extracted)
+    } else if (text.length > 24) {
+      const short = text.length > 72 ? `${text.slice(0, 69)}…` : text
+      pushEvent(events, short, text.slice(0, 40), year || relative)
     }
   }
-  if (/deport/i.test(text)) pushEvent(events, 'Deportation', 'deported', year || relative)
 
-  // PI / work
-  if (/accident at work|workplace accident|injured at work/i.test(text)) {
-    pushEvent(events, 'Workplace accident', rawInput.slice(0, 80), year || relative)
-    if (!parties.some((p) => p.role === 'employer')) parties.push({ label: 'Employer', role: 'employer' })
-  } else if (/accident|injured/i.test(text) && matterType === 'personal_injury') {
-    pushEvent(events, 'Injury / accident', rawInput.slice(0, 80), year || relative)
-  }
-
-  // Housing
-  if (/lock(?:ed)?\s*out/i.test(text)) pushEvent(events, 'Locked out of property', 'locked out', year)
-  if (/mould|mold/i.test(text)) pushEvent(events, 'Complained about mould / disrepair', 'mould')
-  if (/evict/i.test(text)) pushEvent(events, 'Eviction issue raised', 'evict', year)
+  // Parties from narrative
   if (/landlord/i.test(text) && !parties.some((p) => p.role === 'landlord'))
     parties.push({ label: 'Landlord', role: 'landlord' })
   if (/tenant/i.test(text) && !parties.some((p) => p.role === 'tenant'))
     parties.push({ label: 'Client (tenant)', role: 'tenant' })
-
-  // Employment
-  if (/fired|dismiss|sacked/i.test(text)) pushEvent(events, 'Dismissal / job loss', 'dismissed', year)
+  if (
+    (/accident at work|workplace|employer|fired|dismiss|sacked/i.test(text) ||
+      matterType === 'employment') &&
+    !parties.some((p) => p.role === 'employer')
+  ) {
+    parties.push({ label: 'Employer', role: 'employer' })
+  }
+  if (/\bdealer\b|garage/i.test(text) && !parties.some((p) => /dealer|garage/i.test(p.label)))
+    parties.push({ label: 'Dealer / garage', role: 'trader' })
 
   // Soft flags — never findings
   if (/bad character|criminal record|conviction/i.test(text)) {
     if (!softFlags.includes('character_concern_raised')) softFlags.push('character_concern_raised')
-    pushEvent(events, 'Client raised character / suitability concern', 'bad character')
-  }
-
-  // Generic event if nothing specific but looks like a story beat
-  if (events.length === prev.events.length && text.length > 24 && mode !== 'browse') {
-    const short = text.length > 72 ? `${text.slice(0, 69)}…` : text
-    pushEvent(events, short, text.slice(0, 40), year || relative)
   }
 
   // Goal extraction
@@ -188,9 +214,15 @@ export function senseDetails(rawInput: string, prev: SessionState): SessionState
   let howCaused = prev.howCaused
   const looksLikeStory =
     text.length >= 40 &&
-    /(happened|when i|i was|i slipped|i fell|i complained|they|because|after)/i.test(text)
-  if (!whatHappened && looksLikeStory && !/i want|i need a|find a conveyanc/i.test(text)) {
-    whatHappened = text
+    /(happened|when i|i was|i slipped|i fell|i complained|they|because|after|currently|apparently)/i.test(
+      text,
+    )
+  if (
+    (!whatHappened || looksLikeMultiBeatNarrative(text)) &&
+    looksLikeStory &&
+    !/i want|i need a|find a conveyanc/i.test(text)
+  ) {
+    whatHappened = prev.whatHappened ? `${prev.whatHappened} ${text}` : text
   }
   const causeMatch = text.match(
     /(?:caused by|because|due to|fault of|they (?:didn’t|did not|failed)|unsafe|negligen)\s*.+/i,

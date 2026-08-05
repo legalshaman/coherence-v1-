@@ -14,14 +14,15 @@ export function computeServiceConfidence(session: SessionState): number {
   if (session.matterType !== 'unknown') score += 0.4
   if (session.jurisdiction !== 'Unknown' || session.locationHint) score += 0.35
   if (session.mode === 'browse' && session.matterType !== 'unknown') score += 0.2
+  if (session.mode === 'info' && session.matterType !== 'unknown') score += 0.15
   if (session.goal) score += 0.1
   if (session.whatHappened || session.howCaused) score += 0.1
   if (session.mode === 'urgent') score += 0.15
 
   if (
-    session.mode === 'browse' &&
+    (session.mode === 'browse' || session.mode === 'info') &&
     session.matterType !== 'unknown' &&
-    (session.locationHint || session.jurisdiction !== 'Unknown')
+    (session.locationHint || session.jurisdiction !== 'Unknown' || session.mode === 'info')
   ) {
     score = Math.max(score, 0.85)
   }

@@ -84,6 +84,73 @@
   overflow: hidden;
 }
 
+.timeline__edit {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  align-items: flex-end;
+  padding: 0.65rem 1.25rem 0.9rem;
+  border-top: 1px solid var(--ink-muted);
+}
+
+.timeline__field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  flex: 1 1 12rem;
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.timeline__field--narrow {
+  flex: 0 1 7rem;
+}
+
+.timeline__field--grow {
+  flex: 1 1 100%;
+}
+
+.timeline__field input {
+  font-size: 0.9rem;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ink);
+  border: none;
+  border-bottom: 1px solid var(--ink);
+  background: transparent;
+  padding: 0.35rem 0;
+}
+
+.timeline__field input:focus {
+  outline: none;
+  border-bottom-width: 2px;
+}
+
+.timeline__edit-actions {
+  display: flex;
+  gap: 0.35rem;
+}
+
+.timeline__edit-actions button {
+  border: 1px solid var(--ink);
+  background: transparent;
+  color: var(--ink);
+  padding: 0.35rem 0.55rem;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.timeline__edit-actions button:hover {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.timeline__danger:hover {
+  background: var(--ink);
+}
+
 @media (max-width: 640px) {
   .timeline__label {
     font-size: 0.62rem;

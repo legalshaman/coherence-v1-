@@ -1,3 +1,4 @@
+import { FOOTER_DISCLAIMER } from '../lib/compliance'
 import './ProgressFooter.css'
 
 interface Props {
@@ -7,6 +8,8 @@ interface Props {
   notesVisible: boolean
   /** Intake complete enough for full Notes CTA */
   notesReady: boolean
+  /** End-of-intake close — clearer next-step labels */
+  closing?: boolean
   onShowServices: () => void
   onShowNotes: () => void
 }
@@ -16,27 +19,29 @@ export function ProgressFooter({
   serviceConfidence,
   notesVisible,
   notesReady,
+  closing = false,
   onShowServices,
   onShowNotes,
 }: Props) {
-  const showServices = serviceConfidence >= 0.75
+  const showServices = serviceConfidence >= 0.75 || closing
+  const displayProgress = closing ? 100 : progress
 
   return (
     <footer className="footer">
       <div className="footer__progress">
         <div className="footer__meta">
-          <span>Progress toward next stage</span>
-          <span className="footer__pct">{progress}%</span>
+          <span>{closing ? 'Ready for next step' : 'Progress toward next stage'}</span>
+          <span className="footer__pct">{displayProgress}%</span>
         </div>
         <div
           className="footer__track"
           role="progressbar"
-          aria-valuenow={progress}
+          aria-valuenow={displayProgress}
           aria-valuemin={0}
           aria-valuemax={100}
-          aria-label="Intake progress"
+          aria-label={closing ? 'Intake complete' : 'Intake progress'}
         >
-          <div className="footer__fill" style={{ width: `${progress}%` }} />
+          <div className="footer__fill" style={{ width: `${displayProgress}%` }} />
         </div>
       </div>
 
@@ -46,30 +51,28 @@ export function ProgressFooter({
             type="button"
             className={[
               'footer__notes',
-              notesReady ? 'footer__notes--ready' : 'footer__notes--draft',
+              notesReady || closing ? 'footer__notes--ready' : 'footer__notes--draft',
             ].join(' ')}
             onClick={onShowNotes}
             aria-label={
-              notesReady
-                ? 'Notes for your Lawyer — ready'
+              closing || notesReady
+                ? 'Download notes and timeline for your lawyer'
                 : 'Notes for your Lawyer — draft preview'
             }
           >
-            Notes for your Lawyer
-            {!notesReady && <span className="footer__notes-tag">Draft</span>}
+            {closing ? 'Download notes & timeline' : 'Notes for your Lawyer'}
+            {!notesReady && !closing && <span className="footer__notes-tag">Draft</span>}
           </button>
         )}
 
         {showServices && (
           <button type="button" className="footer__services" onClick={onShowServices}>
-            Show services
+            {closing ? 'Find people to help' : 'Show services'}
           </button>
         )}
       </div>
 
-      <p className="footer__disclaimer">
-        Information and signposting only. Not a solicitor. Not legal advice.
-      </p>
+      <p className="footer__disclaimer">{FOOTER_DISCLAIMER}</p>
     </footer>
   )
 }

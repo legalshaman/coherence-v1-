@@ -6,16 +6,26 @@ import { InputBar } from './components/InputBar'
 import { ProgressFooter } from './components/ProgressFooter'
 import { ServicesView } from './components/ServicesView'
 import { LawyerNotes } from './components/LawyerNotes'
+import { LawyerLogin } from './components/LawyerLogin'
+import { LawyerPortal } from './components/LawyerPortal'
+import { ModeFork } from './components/ModeFork'
+import { FrameChips } from './components/FrameChips'
+import { ClosingNextSteps } from './components/ClosingNextSteps'
+import { OslawView } from './components/OslawView'
+import { SraOrganisationView } from './components/SraOrganisationView'
 import { createInitialSession, senseDetails } from './lib/sense'
 import { nextPrompt } from './lib/questions'
 import { predictiveOptions } from './lib/options'
 import { computeProgress, computeServiceConfidence } from './lib/slots'
 import { isBriefReady } from './lib/brief'
 import { enhanceQuestionWithLlm, getLlmStatus } from './lib/llmQuestion'
-import type { Party, Prompt, SessionState } from './types'
+import { proposeCoherentFrames } from './lib/frames'
+import { clearPersisted, loadPersisted, savePersisted } from './lib/persist'
+import { loadLawyerSession, type LawyerSession } from './lib/lawyerAuth'
+import type { Mode, Party, Prompt, SessionState, TimelineEvent } from './types'
 import './App.css'
 
-type View = 'intake' | 'services' | 'notes'
+type View = 'intake' | 'services' | 'notes' | 'oslaw' | 'lawyer-login' | 'lawyer-portal' | 'sra-org'
 
 function uid() {
   return Math.random().toString(36).slice(2, 10)
@@ -26,17 +36,22 @@ function pushEvent(events: SessionState['events'], label: string, raw?: string) 
   return [...events, { id: uid(), label, kind: 'event' as const, rawSpan: raw }]
 }
 
+/** Narrative prompts: timeline events come from senseDetails() — only set story fields here. */
+function applyNarrativeAnswer(value: string, next: SessionState): SessionState {
+  const v = value.trim()
+  return {
+    ...next,
+    whatHappened: next.whatHappened ? `${next.whatHappened} ${v}` : v,
+  }
+}
+
 function applyGapAnswer(promptId: string, value: string, next: SessionState): SessionState {
   const v = value.trim()
   const lower = v.toLowerCase()
 
   switch (promptId) {
     case 'gap_incident_detail':
-      return {
-        ...next,
-        whatHappened: v,
-        events: pushEvent(next.events, v.length > 72 ? `${v.slice(0, 69)}…` : v, v),
-      }
+      return applyNarrativeAnswer(v, next)
     case 'gap_mechanism':
       return {
         ...next,
@@ -77,7 +92,7 @@ function applyGapAnswer(promptId: string, value: string, next: SessionState): Se
       return { ...next, events: pushEvent(next.events, `Harm: ${v.length > 56 ? `${v.slice(0, 53)}…` : v}`, v) }
     case 'gap_aftermath':
     case 'gap_housing_trigger':
-      return { ...next, events: pushEvent(next.events, v.length > 72 ? `${v.slice(0, 69)}…` : v, v) }
+      return next
     case 'gap_character':
       return {
         ...next,
@@ -120,6 +135,38 @@ function applyGapAnswer(promptId: string, value: string, next: SessionState): Se
     }
     case 'gap_goal':
       return { ...next, goal: next.goal || v }
+    case 'constraint_goal':
+      return { ...next, goal: next.goal || v }
+    case 'constraint_jurisdiction': {
+      if (/scotland/.test(lower)) return { ...next, jurisdiction: 'Scotland', locationHint: next.locationHint || 'Scotland' }
+      if (/northern/.test(lower))
+        return { ...next, jurisdiction: 'NorthernIreland', locationHint: next.locationHint || 'Northern Ireland' }
+      if (/wales/.test(lower)) return { ...next, jurisdiction: 'EnglandWales', locationHint: next.locationHint || 'Wales' }
+      if (/england|london|manchester|birmingham/.test(lower) || lower.length > 2)
+        return { ...next, jurisdiction: 'EnglandWales', locationHint: next.locationHint || v }
+      return next
+    }
+    case 'constraint_timeline_thin':
+      return applyNarrativeAnswer(v, next)
+    case 'constraint_decision_date':
+      return {
+        ...next,
+        events: pushEvent(next.events, `Decision timing: ${v.length > 48 ? `${v.slice(0, 45)}…` : v}`, v),
+      }
+    case 'constraint_decision_letter':
+      return {
+        ...next,
+        documents: next.documents.includes(v) ? next.documents : [...next.documents, v.length > 60 ? `${v.slice(0, 57)}…` : v],
+      }
+    case 'constraint_leave_status':
+    case 'constraint_family_link':
+    case 'constraint_protection_basis':
+    case 'constraint_removal_when':
+    case 'constraint_character_detail':
+      return {
+        ...next,
+        events: pushEvent(next.events, v.length > 72 ? `${v.slice(0, 69)}…` : v, v),
+      }
     case 'matter': {
       if (/immig|ilr|visa/.test(lower)) return { ...next, matterType: 'immigration' }
       if (/injur|accident|pi/.test(lower)) return { ...next, matterType: 'personal_injury' }
@@ -142,27 +189,53 @@ function applyGapAnswer(promptId: string, value: string, next: SessionState): Se
   }
 }
 
+function initialFromStorage(): { session: SessionState; view: View } {
+  const stored = loadPersisted()
+  if (stored) {
+    // Never restore into solicitor surfaces from client persistence
+    const view =
+      stored.view === 'services' || stored.view === 'notes' || stored.view === 'oslaw'
+        ? stored.view
+        : 'intake'
+    return { session: stored.session, view }
+  }
+  return { session: createInitialSession(), view: 'intake' }
+}
+
 export default function App() {
-  const [session, setSession] = useState<SessionState>(() => createInitialSession())
-  const [view, setView] = useState<View>('intake')
+  const boot = useMemo(() => initialFromStorage(), [])
+  const [session, setSession] = useState<SessionState>(boot.session)
+  const [view, setView] = useState<View>(boot.view)
   const [selectedNode, setSelectedNode] = useState<string | undefined>()
   const [llmConfigured, setLlmConfigured] = useState(false)
   const [llmBusy, setLlmBusy] = useState(false)
+  const [addingDetail, setAddingDetail] = useState(false)
+  const [notesAutoDownload, setNotesAutoDownload] = useState(false)
+  const [lawyer, setLawyer] = useState<LawyerSession | null>(() => loadLawyerSession())
+  const [selectedSraId, setSelectedSraId] = useState<string | null>(null)
 
   const heuristicPrompt = useMemo(() => nextPrompt(session), [session])
   const [prompt, setPrompt] = useState<Prompt>(heuristicPrompt)
-
-  // Stable key so we only re-sharpen when the question turn changes
   const turnKey = `${heuristicPrompt.id}|${session.answeredPromptIds.length}|${session.rawInputs.length}`
 
   useEffect(() => {
     void getLlmStatus().then((s) => setLlmConfigured(s.configured))
   }, [])
 
-  // Instant heuristic question, then optional OpenRouter rewrite (once per turn)
+  useEffect(() => {
+    if (view === 'lawyer-login' || view === 'lawyer-portal') return
+    const persistView =
+      view === 'sra-org' ? 'services' : view
+    savePersisted(session, persistView)
+  }, [session, view])
+
   useEffect(() => {
     setPrompt(heuristicPrompt)
-    if (heuristicPrompt.id === 'open' || session.rawInputs.length === 0) {
+    if (
+      heuristicPrompt.id === 'open' ||
+      heuristicPrompt.id === 'complete' ||
+      session.rawInputs.length === 0
+    ) {
       setLlmBusy(false)
       return
     }
@@ -183,9 +256,13 @@ export default function App() {
       controller.abort()
       window.clearTimeout(timer)
     }
-    // turnKey scopes OpenRouter calls; session/heuristic read from this turn
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [turnKey])
+
+  // When intake returns to questioning, leave the closing "add detail" mode
+  useEffect(() => {
+    if (heuristicPrompt.id !== 'complete') setAddingDetail(false)
+  }, [heuristicPrompt.id])
 
   const options = useMemo(() => {
     if (session.rawInputs.length === 0) return []
@@ -193,16 +270,26 @@ export default function App() {
   }, [prompt, session])
   const progress = useMemo(() => computeProgress(session), [session])
   const serviceConfidence = useMemo(() => computeServiceConfidence(session), [session])
-  const notesVisible = session.rawInputs.length > 0
+  const frames = useMemo(() => {
+    if (session.matterType === 'unknown' || session.rawInputs.length === 0) return []
+    // Phase 3 local fit (story-only here; wiki enrich happens in notes/services)
+    return proposeCoherentFrames(session, 3)
+  }, [session])
+  const notesVisible = session.rawInputs.length > 0 || session.mode === 'dispute'
   const notesReady = isBriefReady(session, progress)
+  const showModeFork = !session.answeredPromptIds.includes('mode_fork') && session.rawInputs.length === 0
+  const closing = prompt.id === 'complete' && !addingDetail
+  const servicesReady = serviceConfidence >= 0.75
 
   function handleAnswer(value: string) {
+    setAddingDetail(false)
     setSession((prev) => {
       let next = senseDetails(value, prev)
       next = applyGapAnswer(prompt.id, value, next)
-      if (prompt.id === 'goal' || prompt.id === 'gap_goal') {
+      if (prompt.id === 'goal' || prompt.id === 'gap_goal' || prompt.id === 'constraint_goal') {
         next = { ...next, goal: next.goal || value.trim() }
       }
+      // Leaving complete: mark complete answered so a free-text "add detail" can reopen gaps via new input
       next = {
         ...next,
         answeredPromptIds: Array.from(new Set([...next.answeredPromptIds, prompt.id])),
@@ -211,12 +298,145 @@ export default function App() {
     })
   }
 
+  function openNotes(download = false) {
+    setNotesAutoDownload(download)
+    setView('notes')
+  }
+
+  function chooseMode(mode: Mode) {
+    setSession((prev) => {
+      const next = {
+        ...prev,
+        mode,
+        answeredPromptIds: Array.from(new Set([...prev.answeredPromptIds, 'mode_fork'])),
+      }
+      setPrompt(nextPrompt(next))
+      return next
+    })
+  }
+
+  function updateEvent(id: string, patch: Partial<Pick<TimelineEvent, 'label' | 'dateApprox'>>) {
+    setSession((prev) => ({
+      ...prev,
+      events: prev.events.map((e) => (e.id === id ? { ...e, ...patch } : e)),
+    }))
+  }
+
+  function deleteEvent(id: string) {
+    setSession((prev) => ({ ...prev, events: prev.events.filter((e) => e.id !== id) }))
+    setSelectedNode(undefined)
+  }
+
+  function moveEvent(id: string, dir: -1 | 1) {
+    setSession((prev) => {
+      const idx = prev.events.findIndex((e) => e.id === id)
+      if (idx < 0) return prev
+      const nextIdx = idx + dir
+      if (nextIdx < 0 || nextIdx >= prev.events.length) return prev
+      const events = [...prev.events]
+      const [item] = events.splice(idx, 1)
+      events.splice(nextIdx, 0, item)
+      return { ...prev, events }
+    })
+  }
+
+  function restart() {
+    clearPersisted()
+    const fresh = createInitialSession()
+    setSession(fresh)
+    setView('intake')
+    setSelectedNode(undefined)
+    setPrompt(nextPrompt(fresh))
+    setLlmBusy(false)
+  }
+
+  if (view === 'sra-org' && selectedSraId) {
+    return (
+      <SraOrganisationView
+        sraId={selectedSraId}
+        onBack={() => setView('services')}
+      />
+    )
+  }
+
   if (view === 'services') {
-    return <ServicesView session={session} onBack={() => setView('intake')} />
+    return (
+      <ServicesView
+        session={session}
+        frames={frames}
+        onBack={() => setView('intake')}
+        onOpenSraFirm={(sraId) => {
+          setSelectedSraId(sraId)
+          setView('sra-org')
+        }}
+      />
+    )
+  }
+
+  if (view === 'oslaw') {
+    return (
+      <OslawView
+        session={session}
+        frames={frames}
+        onBack={() => setView('intake')}
+        onFindHelp={() => setView('services')}
+      />
+    )
   }
 
   if (view === 'notes') {
-    return <LawyerNotes session={session} progress={progress} onBack={() => setView('intake')} />
+    return (
+      <LawyerNotes
+        session={session}
+        progress={progress}
+        frames={frames}
+        autoDownload={notesAutoDownload}
+        audience="client"
+        onBack={() => {
+          setNotesAutoDownload(false)
+          setView('intake')
+        }}
+      />
+    )
+  }
+
+  if (view === 'lawyer-login') {
+    return (
+      <LawyerLogin
+        onSignedIn={(s) => {
+          setLawyer(s)
+          setView('lawyer-portal')
+        }}
+        onBackToClient={() => setView('intake')}
+      />
+    )
+  }
+
+  if (view === 'lawyer-portal') {
+    if (!lawyer) {
+      return (
+        <LawyerLogin
+          onSignedIn={(s) => {
+            setLawyer(s)
+            setView('lawyer-portal')
+          }}
+          onBackToClient={() => setView('intake')}
+        />
+      )
+    }
+    return (
+      <LawyerPortal
+        lawyer={lawyer}
+        liveSession={session}
+        liveProgress={progress}
+        liveFrames={frames}
+        onSignedOut={() => {
+          setLawyer(null)
+          setView('lawyer-login')
+        }}
+        onBackToClient={() => setView('intake')}
+      />
+    )
   }
 
   return (
@@ -226,15 +446,70 @@ export default function App() {
         <span className="shell__product">
           Coherence · Intake
           {llmConfigured ? (llmBusy ? ' · sharpening…' : ' · OpenRouter') : ''}
+          {session.rawInputs.length > 0 || session.answeredPromptIds.includes('mode_fork') ? (
+            <>
+              {' · '}
+              <button type="button" className="shell__restart" onClick={restart}>
+                Restart
+              </button>
+            </>
+          ) : null}
+          {' · '}
+          <button
+            type="button"
+            className="shell__solicitor"
+            onClick={() => setView(lawyer ? 'lawyer-portal' : 'lawyer-login')}
+          >
+            Solicitor login
+          </button>
         </span>
       </div>
 
-      <Timeline session={session} activeId={selectedNode} onSelect={setSelectedNode} />
+      <Timeline
+        session={session}
+        activeId={selectedNode}
+        onSelect={setSelectedNode}
+        onUpdateEvent={updateEvent}
+        onDeleteEvent={deleteEvent}
+        onMoveEvent={moveEvent}
+        onUpdateGoal={(goal) => setSession((prev) => ({ ...prev, goal }))}
+      />
+
+      <FrameChips frames={frames} />
+
+      {showModeFork && <ModeFork onChoose={chooseMode} />}
 
       <main className="shell__main">
-        <PromptBlock text={prompt.text} kind={prompt.kind} reason={prompt.reason} />
-        <PredictiveOptions options={options} onSelect={handleAnswer} kind={prompt.kind} />
-        <InputBar onSubmit={handleAnswer} />
+        {closing ? (
+          <ClosingNextSteps
+            servicesReady={servicesReady}
+            preferOslaw={session.mode === 'research'}
+            onOslaw={() => setView('oslaw')}
+            onFindHelp={() => setView('services')}
+            onDownloadNotes={() => openNotes(true)}
+            onAddDetail={() => setAddingDetail(true)}
+          />
+        ) : (
+          <>
+            <PromptBlock
+              text={
+                addingDetail
+                  ? 'What else should we add to your timeline or notes?'
+                  : prompt.text
+              }
+              kind={addingDetail ? 'open' : prompt.kind}
+              reason={
+                addingDetail
+                  ? 'Optional — then we’ll bring you back to the next-step choices.'
+                  : prompt.reason
+              }
+            />
+            {!addingDetail && (
+              <PredictiveOptions options={options} onSelect={handleAnswer} kind={prompt.kind} />
+            )}
+            <InputBar onSubmit={handleAnswer} />
+          </>
+        )}
       </main>
 
       <ProgressFooter
@@ -242,8 +517,9 @@ export default function App() {
         serviceConfidence={serviceConfidence}
         notesVisible={notesVisible}
         notesReady={notesReady}
+        closing={closing || prompt.id === 'complete'}
         onShowServices={() => setView('services')}
-        onShowNotes={() => setView('notes')}
+        onShowNotes={() => openNotes(false)}
       />
     </div>
   )

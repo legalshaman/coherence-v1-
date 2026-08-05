@@ -100,7 +100,8 @@ export function knownCausationFacts(session: SessionState): string[] {
   if (/unsafe|no training|faulty|broken|wet floor|no guard/.test(c)) facts.push('breach:safety_hint')
   if (/employer|workplace|at work/.test(c)) facts.push('context:work')
   if (/refus|reject|home office|ilr|visa/.test(c)) facts.push('context:immigration')
-  if (/landlord|evict|lock(?:ed)? out|mould|mold/.test(c)) facts.push('context:housing')
+  if (/landlord|evict|lock(?:ed)? out|mould|mold|\brents?\b|tenancy|section\s*21/.test(c)) facts.push('context:housing')
+  if (/refund|faulty|trader|warranty|\bcar\b|dealer|garage|fault codes?/.test(c)) facts.push('context:consumer')
   if (/negligen|fault|responsible|their fault|caused by/.test(c)) facts.push('attribution:blame_hint')
   if (/a&e|gp|doctor|hospital|injur|hurt|pain/.test(c)) facts.push('harm:injury_hint')
   if (/report|grievance|complain|told (?:hr|manager|boss)/.test(c)) facts.push('aftermath:reported')
@@ -240,7 +241,7 @@ function housingGaps(session: SessionState): CausationGap[] {
       reason: 'Identifies the trigger event in the causal chain.',
       filled:
         answered(session, 'gap_housing_trigger') ||
-        /mould|mold|repair|rent|notice|lock|evict|section\s*21|section\s*8/.test(c),
+        /mould|mold|\brepairs?\b|\brents?\b|notice|lock|evict|section\s*21|section\s*8/.test(c),
     },
     {
       id: 'gap_responsible',
@@ -439,6 +440,253 @@ function genericGaps(session: SessionState): CausationGap[] {
   ]
 }
 
+function employmentGaps(session: SessionState): CausationGap[] {
+  const c = corpus(session)
+  return [
+    {
+      id: 'gap_incident_detail',
+      label: 'What happened at work',
+      priority: 100,
+      kind: 'open',
+      reason: 'Need the work story before rights pathways.',
+      filled: session.whatHappened.trim().length >= 40 || answered(session, 'gap_incident_detail'),
+    },
+    {
+      id: 'gap_responsible',
+      label: 'Employer / workplace',
+      priority: 90,
+      kind: 'closed',
+      reason: 'Employer attribution.',
+      filled:
+        answered(session, 'gap_responsible') ||
+        hasPartyRole(session, 'employer') ||
+        /employer|boss|company|manager/.test(c),
+    },
+    {
+      id: 'gap_breach',
+      label: 'What went wrong',
+      priority: 85,
+      kind: 'open',
+      reason: 'Dismissal, pay, or other failure.',
+      filled: answered(session, 'gap_breach') || session.howCaused.trim().length >= 20,
+    },
+    {
+      id: 'gap_when',
+      label: 'When',
+      priority: 70,
+      kind: 'closed',
+      reason: 'Limitation / early conciliation timing.',
+      filled: answered(session, 'gap_when') || session.events.some((e) => Boolean(e.dateApprox)),
+    },
+    {
+      id: 'gap_evidence',
+      label: 'Contract / payslips / letters',
+      priority: 50,
+      kind: 'closed',
+      reason: 'Employment documents support the story.',
+      filled: answered(session, 'gap_evidence') || session.documents.length > 0,
+    },
+    {
+      id: 'gap_where',
+      label: 'Where you work / live',
+      priority: 45,
+      kind: 'closed',
+      reason: 'Jurisdiction for employment pathways.',
+      filled:
+        answered(session, 'gap_where') ||
+        session.jurisdiction !== 'Unknown' ||
+        Boolean(session.locationHint),
+    },
+    {
+      id: 'gap_goal',
+      label: 'Desired outcome',
+      priority: 20,
+      kind: 'closed',
+      reason: 'After the work story is usable.',
+      filled: answered(session, 'gap_goal') || session.goal.trim().length > 0,
+    },
+  ]
+}
+
+function debtGaps(session: SessionState): CausationGap[] {
+  const c = corpus(session)
+  return [
+    {
+      id: 'gap_incident_detail',
+      label: 'What debt problem',
+      priority: 100,
+      kind: 'open',
+      reason: 'Need the debt story and stage.',
+      filled: session.whatHappened.trim().length >= 40 || answered(session, 'gap_incident_detail'),
+    },
+    {
+      id: 'gap_breach',
+      label: 'What you owe / who is chasing',
+      priority: 88,
+      kind: 'open',
+      reason: 'Creditor and amount frame next steps.',
+      filled: answered(session, 'gap_breach') || session.howCaused.trim().length >= 15 || /£|\d+/.test(c),
+    },
+    {
+      id: 'gap_when',
+      label: 'When enforcement started',
+      priority: 70,
+      kind: 'closed',
+      reason: 'Stage timing.',
+      filled: answered(session, 'gap_when') || session.events.some((e) => Boolean(e.dateApprox)),
+    },
+    {
+      id: 'gap_evidence',
+      label: 'Letters / CCJ papers',
+      priority: 50,
+      kind: 'closed',
+      reason: 'Papers show the enforcement stage.',
+      filled: answered(session, 'gap_evidence') || session.documents.length > 0,
+    },
+    {
+      id: 'gap_where',
+      label: 'Where you are based',
+      priority: 45,
+      kind: 'closed',
+      reason: 'Jurisdiction for debt advice.',
+      filled:
+        answered(session, 'gap_where') ||
+        session.jurisdiction !== 'Unknown' ||
+        Boolean(session.locationHint),
+    },
+    {
+      id: 'gap_goal',
+      label: 'Desired outcome',
+      priority: 20,
+      kind: 'closed',
+      reason: 'Stop enforcement, affordability, or advice.',
+      filled: answered(session, 'gap_goal') || session.goal.trim().length > 0,
+    },
+  ]
+}
+
+function familyGaps(session: SessionState): CausationGap[] {
+  const c = corpus(session)
+  return [
+    {
+      id: 'gap_incident_detail',
+      label: 'What is happening in the family',
+      priority: 100,
+      kind: 'open',
+      reason: 'Need the family story before pathways.',
+      filled: session.whatHappened.trim().length >= 40 || answered(session, 'gap_incident_detail'),
+    },
+    {
+      id: 'gap_responsible',
+      label: 'Who is involved',
+      priority: 88,
+      kind: 'closed',
+      reason: 'Other parent / partner attribution.',
+      filled: answered(session, 'gap_responsible') || session.parties.length > 0 || /partner|ex|mother|father/.test(c),
+    },
+    {
+      id: 'gap_when',
+      label: 'When this started',
+      priority: 65,
+      kind: 'closed',
+      reason: 'Timeline for urgent vs planned routes.',
+      filled: answered(session, 'gap_when') || session.events.some((e) => Boolean(e.dateApprox)),
+    },
+    {
+      id: 'gap_where',
+      label: 'Where you and the children are',
+      priority: 55,
+      kind: 'closed',
+      reason: 'Jurisdiction for family courts / support.',
+      filled:
+        answered(session, 'gap_where') ||
+        session.jurisdiction !== 'Unknown' ||
+        Boolean(session.locationHint),
+    },
+    {
+      id: 'gap_evidence',
+      label: 'Orders / messages / police reports',
+      priority: 40,
+      kind: 'closed',
+      reason: 'Evidence supports arrangements or safety.',
+      filled: answered(session, 'gap_evidence') || session.documents.length > 0,
+    },
+    {
+      id: 'gap_goal',
+      label: 'Desired outcome',
+      priority: 20,
+      kind: 'closed',
+      reason: 'Contact, divorce, or safety outcome.',
+      filled: answered(session, 'gap_goal') || session.goal.trim().length > 0,
+    },
+  ]
+}
+
+function consumerGaps(session: SessionState): CausationGap[] {
+  const c = corpus(session)
+  return [
+    {
+      id: 'gap_incident_detail',
+      label: 'What you bought / what went wrong',
+      priority: 100,
+      kind: 'open',
+      reason: 'Need the purchase story.',
+      filled: session.whatHappened.trim().length >= 40 || answered(session, 'gap_incident_detail'),
+    },
+    {
+      id: 'gap_responsible',
+      label: 'Which trader',
+      priority: 88,
+      kind: 'closed',
+      reason: 'Trader identity for consumer rights.',
+      filled: answered(session, 'gap_responsible') || /trader|shop|garage|company|seller|amazon|ebay/.test(c),
+    },
+    {
+      id: 'gap_breach',
+      label: 'What they refused / failed to do',
+      priority: 85,
+      kind: 'open',
+      reason: 'Refund, repair, or replacement failure.',
+      filled: answered(session, 'gap_breach') || session.howCaused.trim().length >= 15,
+    },
+    {
+      id: 'gap_when',
+      label: 'When you bought / complained',
+      priority: 65,
+      kind: 'closed',
+      reason: 'Consumer time limits.',
+      filled: answered(session, 'gap_when') || session.events.some((e) => Boolean(e.dateApprox)),
+    },
+    {
+      id: 'gap_evidence',
+      label: 'Receipt / order confirmation',
+      priority: 50,
+      kind: 'closed',
+      reason: 'Proof of purchase.',
+      filled: answered(session, 'gap_evidence') || session.documents.length > 0,
+    },
+    {
+      id: 'gap_where',
+      label: 'Where you are based',
+      priority: 40,
+      kind: 'closed',
+      reason: 'Jurisdiction for consumer pathways.',
+      filled:
+        answered(session, 'gap_where') ||
+        session.jurisdiction !== 'Unknown' ||
+        Boolean(session.locationHint),
+    },
+    {
+      id: 'gap_goal',
+      label: 'Desired outcome',
+      priority: 20,
+      kind: 'closed',
+      reason: 'Refund, repair, or replacement.',
+      filled: answered(session, 'gap_goal') || session.goal.trim().length > 0,
+    },
+  ]
+}
+
 export function listCausationGaps(session: SessionState): CausationGap[] {
   if (session.mode === 'browse' || session.matterType === 'conveyancing') {
     return [
@@ -472,7 +720,13 @@ export function listCausationGaps(session: SessionState): CausationGap[] {
     case 'immigration':
       return immigrationGaps(session)
     case 'employment':
-      return genericGaps(session) // employment uses generic with work-aware prompts below
+      return employmentGaps(session)
+    case 'debt':
+      return debtGaps(session)
+    case 'family':
+      return familyGaps(session)
+    case 'consumer':
+      return consumerGaps(session)
     default:
       return genericGaps(session)
   }
@@ -484,7 +738,7 @@ export function openCausationGaps(session: SessionState): CausationGap[] {
     .sort((a, b) => b.priority - a.priority)
 }
 
-function buildQuestionForGap(session: SessionState, gap: CausationGap): CausationQuestion {
+export function buildQuestionForGap(session: SessionState, gap: CausationGap): CausationQuestion {
   const ref = cite(session)
   const matter: MatterType = session.matterType
   const c = corpus(session)

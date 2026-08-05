@@ -1,62 +1,257 @@
 import { useEffect, useState } from 'react'
 import type { SessionState } from '../types'
+import type { LegalFrame } from '../lib/frames'
 import {
-  isImmigrationSession,
-  matchImmigrationKnowledge,
-  matchServices,
+  buildHelpPack,
   matterLabel,
-  serviceUrl,
-  trialDomainInfo,
-  type KnowledgeHit,
+  type HelpPack,
 } from '../lib/services'
-import type { ServiceCard } from '../types'
 import './ServicesView.css'
 
 interface Props {
   session: SessionState
+  frames?: LegalFrame[]
   onBack: () => void
+  onOpenSraFirm?: (sraId: string) => void
 }
 
-export function ServicesView({ session, onBack }: Props) {
-  const [trial, setTrial] = useState<{ name: string; articleCount: number } | null>(null)
-  const [knowledge, setKnowledge] = useState<KnowledgeHit[]>([])
-  const [services, setServices] = useState<ServiceCard[]>([])
-  const [loading, setLoading] = useState(true)
-  const [urls, setUrls] = useState<Record<string, string>>({})
+type Row = {
+  id: string
+  type: string
+  title: string
+  blurb: string
+  url?: string
+  phone?: string
+  sraId?: string
+}
 
-  const isImmigration = isImmigrationSession(session)
-  const place = session.locationHint || session.jurisdiction
+type SignpostRow = Row & { section: string }
+
+function Item({ s, onOpenSraFirm }: { s: Row; onOpenSraFirm?: (sraId: string) => void }) {
+  return (
+    <li className="services__item">
+      <div className="services__type">{s.type}</div>
+      <h3 className="services__name">{s.title}</h3>
+      {s.blurb && <p className="services__blurb">{s.blurb}</p>}
+      {s.phone && <p className="services__phone">{s.phone}</p>}
+      {s.sraId && onOpenSraFirm ? (
+        <button
+          type="button"
+          className="services__link services__link--button"
+          onClick={() => onOpenSraFirm(s.sraId!)}
+        >
+          View firm profile →
+        </button>
+      ) : s.url ? (
+        <a className="services__link" href={s.url} target="_blank" rel="noreferrer">
+          Open link →
+        </a>
+      ) : null}
+    </li>
+  )
+}
+
+function Section({
+  title,
+  rows,
+  onOpenSraFirm,
+}: {
+  title: string
+  rows: Row[]
+  onOpenSraFirm?: (sraId: string) => void
+}) {
+  if (!rows.length) return null
+  return (
+    <section className="services__section">
+      <h2 className="services__section-title">{title}</h2>
+      <ul className="services__list">
+        {rows.map((s) => (
+          <Item key={s.id} s={s} onOpenSraFirm={onOpenSraFirm} />
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+function FreeHelpSection({
+  signpostGroups,
+  legalAid,
+  probono,
+}: {
+  signpostGroups: { title: string; rows: Row[] }[]
+  legalAid: Row[]
+  probono: Row[]
+}) {
+  const hasContent =
+    signpostGroups.some((g) => g.rows.length > 0) || legalAid.length > 0 || probono.length > 0
+  if (!hasContent) return null
+
+  return (
+    <section className="services__section services__section--free">
+      <h2 className="services__section-title">Free help &amp; signposting</h2>
+      <p className="services__section-lead">Start here — these services are free to use.</p>
+      {signpostGroups.map((group) =>
+        group.rows.length ? (
+          <div key={group.title} className="services__group">
+            <h3 className="services__group-title">{group.title}</h3>
+            <ul className="services__list">
+              {group.rows.map((s) => (
+                <Item key={s.id} s={s} />
+              ))}
+            </ul>
+          </div>
+        ) : null,
+      )}
+      {legalAid.length > 0 && (
+        <div className="services__group">
+          <h3 className="services__group-title">Legal aid</h3>
+          <ul className="services__list">
+            {legalAid.map((s) => (
+              <Item key={s.id} s={s} />
+            ))}
+          </ul>
+        </div>
+      )}
+      {probono.length > 0 && (
+        <div className="services__group">
+          <h3 className="services__group-title">Pro bono clinics</h3>
+          <ul className="services__list">
+            {probono.map((s) => (
+              <Item key={s.id} s={s} />
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  )
+}
+
+export function ServicesView({ session, frames = [], onBack, onOpenSraFirm }: Props) {
+  const [pack, setPack] = useState<HelpPack | null>(null)
+  const [loading, setLoading] = useState(true)
+
+  const placeLine = [
+    matterLabel(session.matterType),
+    session.locationHint
+      ? session.locationHint
+      : session.jurisdiction === 'EnglandWales'
+        ? 'England & Wales'
+        : session.jurisdiction === 'Unknown'
+          ? ''
+          : session.jurisdiction === 'NorthernIreland'
+            ? 'Northern Ireland'
+            : session.jurisdiction,
+    session.goal ? `Goal: ${session.goal}` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ')
 
   useEffect(() => {
     let cancelled = false
     setLoading(true)
     void (async () => {
-      if (isImmigration) {
-        const [hits, info] = await Promise.all([
-          matchImmigrationKnowledge(session, 6),
-          trialDomainInfo(),
-        ])
-        if (cancelled) return
-        setKnowledge(hits)
-        setTrial({ name: info.name, articleCount: info.articleCount })
-        setServices([])
-      } else {
-        const cards = matchServices(session)
-        const entries = await Promise.all(
-          cards.map(async (c) => [c.id, (await serviceUrl(c.id)) || ''] as const),
-        )
-        if (cancelled) return
-        setKnowledge([])
-        setTrial(null)
-        setServices(cards)
-        setUrls(Object.fromEntries(entries.filter(([, u]) => u)))
-      }
-      if (!cancelled) setLoading(false)
+      const next = await buildHelpPack(session, frames)
+      if (cancelled) return
+      setPack(next)
+      setLoading(false)
     })()
     return () => {
       cancelled = true
     }
-  }, [session, isImmigration])
+  }, [session, frames])
+
+  const phase2Rows: Row[] =
+    pack?.phase2Wiki.map((s) => ({
+      id: s.id,
+      type: `Wiki · ${s.topic}`,
+      title: s.title,
+      blurb: s.description,
+      url: s.sourceUrl,
+    })) ?? []
+
+  const v1Rows: Row[] =
+    pack?.v1Wiki.map((s) => ({
+      id: s.id,
+      type: `Knowledge · ${s.topic}`,
+      title: s.title,
+      blurb: s.description,
+      url: s.sourceUrl,
+    })) ?? []
+
+  const signRows: SignpostRow[] =
+    pack?.signposts.map((s) => ({
+      id: s.id,
+      type: 'Free service',
+      title: s.title,
+      blurb: s.blurb,
+      url: s.url,
+      phone: s.phone,
+      section: s.section,
+    })) ?? []
+
+  const aidRows: Row[] =
+    pack?.legalAid.map((s) => ({
+      id: s.id,
+      type: s.type,
+      title: s.title,
+      blurb: s.blurb,
+      url: s.url,
+      phone: s.phone,
+    })) ?? []
+
+  const sraRows: Row[] =
+    pack?.sraFirms.map((s) => ({
+      id: s.id,
+      type: s.type,
+      title: s.title,
+      blurb: s.blurb,
+      phone: s.phone,
+      sraId: s.sraId,
+    })) ?? []
+
+  const proRows: Row[] =
+    pack?.probono.map((s) => ({
+      id: s.id,
+      type: s.type,
+      title: s.title,
+      blurb: s.blurb,
+      url: s.url,
+      phone: s.phone,
+    })) ?? []
+
+  const dirRows: Row[] =
+    pack?.directories.map((s) => ({
+      id: s.id,
+      type: s.type,
+      title: s.title,
+      blurb: s.blurb,
+      url: s.url,
+    })) ?? []
+
+  const signpostGroupOrder: string[] = []
+  const signpostGroupMap = new Map<string, Row[]>()
+  for (const row of signRows) {
+    if (!signpostGroupMap.has(row.section)) {
+      signpostGroupOrder.push(row.section)
+      signpostGroupMap.set(row.section, [])
+    }
+    signpostGroupMap.get(row.section)!.push(row)
+  }
+  const signpostGroups = signpostGroupOrder.map((title) => ({
+    title,
+    rows: signpostGroupMap.get(title) ?? [],
+  }))
+
+  const freeRows: Row[] = [...signRows, ...aidRows, ...proRows]
+
+  const guidanceRows: Row[] = [...phase2Rows, ...v1Rows]
+
+  const empty =
+    !loading &&
+    !freeRows.length &&
+    !sraRows.length &&
+    !dirRows.length &&
+    !guidanceRows.length
 
   return (
     <div className="services">
@@ -65,72 +260,59 @@ export function ServicesView({ session, onBack }: Props) {
           ← Back to timeline
         </button>
         <h1 className="services__title">Matching help</h1>
-        <p className="services__sub">
-          {matterLabel(session.matterType)}
-          {place && place !== 'Unknown' ? ` · ${place}` : ''}
-          {session.goal ? ` · Goal: ${session.goal}` : ''}
-        </p>
-        {isImmigration && trial && (
+        <p className="services__sub">{placeLine}</p>
+        {pack && !loading && pack.sraFirms.length > 0 && !session.locationHint && (
+          <p className="services__hint">
+            Add your town or postcode on the timeline to rank nearby Consumer solicitors first.
+            {session.matterType === 'consumer' &&
+              ' Firms shown list Consumer work on the SRA register — confirm they take used-car / faulty-goods cases.'}
+          </p>
+        )}
+        {pack && (
           <p className="services__trial">
-            Phase 1 trial corpus: {trial.name} ({trial.articleCount} GOV.UK articles). Not legal advice —
-            verify live pages.
+            {pack.meta.phase2
+              ? `Phase 2 wiki: ${pack.meta.phase2.name}${
+                  pack.meta.phase2.pageCount != null ? ` · ${pack.meta.phase2.pageCount} pages` : ''
+                } from ${pack.meta.phase2.articleCount} catalogue sources. `
+              : ''}
+            {pack.meta.v1
+              ? `V1 knowledge: ${pack.meta.v1.immigrationCount} immigration + ${pack.meta.v1.gettingHelpCount} getting-help articles · legal aid + signposting imported. `
+              : ''}
+            {pack.meta.sra?.reachable
+              ? `Live SRA register: ${pack.meta.sra.total?.toLocaleString() ?? '—'} organisations.`
+              : pack.meta.sra?.configured
+                ? 'Live SRA register temporarily unreachable — restart Postgres (`docker restart legal-shaman-pg`) then refresh.'
+                : 'SRA live search offline (set DATABASE_URL).'}{' '}
+            Not legal advice — verify live pages and regulation yourself.
           </p>
         )}
       </header>
 
       {loading ? (
         <p className="services__blurb">Loading matching guidance…</p>
-      ) : knowledge.length > 0 ? (
-        <ul className="services__list">
-          {knowledge.map((s) => (
-            <li key={s.id} className="services__item">
-              <div className="services__type">GOV.UK · {s.topic}</div>
-              <h2 className="services__name">{s.title}</h2>
-              {s.description && <p className="services__blurb">{s.description}</p>}
-              {s.sourceUrl && (
-                <a className="services__link" href={s.sourceUrl} target="_blank" rel="noreferrer">
-                  Open on GOV.UK →
-                </a>
-              )}
-            </li>
-          ))}
-          <li className="services__item">
-            <div className="services__type">Adviser directory</div>
-            <h2 className="services__name">Find an immigration adviser</h2>
-            <p className="services__blurb">Regulated advisers on GOV.UK — free and paid-for.</p>
-            <a
-              className="services__link"
-              href="https://www.gov.uk/find-an-immigration-adviser"
-              target="_blank"
-              rel="noreferrer"
-            >
-              Open on GOV.UK →
-            </a>
-          </li>
-        </ul>
+      ) : empty ? (
+        <p className="services__blurb">No matches yet — try adding a place or more detail.</p>
       ) : (
-        <ul className="services__list">
-          {services.map((s) => {
-            const url = urls[s.id]
-            return (
-              <li key={s.id} className="services__item">
-                <div className="services__type">{s.type}</div>
-                <h2 className="services__name">{s.title}</h2>
-                <p className="services__blurb">{s.blurb}</p>
-                {url && (
-                  <a className="services__link" href={url} target="_blank" rel="noreferrer">
-                    Open link →
-                  </a>
-                )}
-              </li>
-            )
-          })}
-        </ul>
+        <>
+          <FreeHelpSection
+            signpostGroups={signpostGroups}
+            legalAid={aidRows}
+            probono={proRows}
+          />
+          <Section
+            title="SRA-regulated solicitors (live register)"
+            rows={sraRows}
+            onOpenSraFirm={onOpenSraFirm}
+          />
+          <Section title="Official directories" rows={dirRows} />
+          <Section title="Guidance (UK legal wiki)" rows={guidanceRows} />
+        </>
       )}
 
       <p className="services__note">
         Signposts only — verify regulation and suitability yourself. Not a recommendation ranking. Not legal
-        advice.
+        advice. SRA firm cards come from the live synced register when DATABASE_URL is available; otherwise use
+        the official directory links below.
       </p>
     </div>
   )
