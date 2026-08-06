@@ -26,14 +26,22 @@ function looksImmigration(t: string): boolean {
 
 /** Strong housing signals — never bare "rent" (matches currently/different/apparently). */
 function looksHousing(t: string): boolean {
-  return /landlord|tenant|evict|lock(?:ed)?(?:\s+\w+){0,2}\s*out|mould|mold|\brents?\b|section\s*21|section\s*8|homeless|disrepair|tenancy/.test(
+  return /landlord|tenant|evict|lock(?:ed)?(?:\s+\w+){0,2}\s*out|mould|mold|\brents?\b|section\s*21|section\s*8|homeless|disrepair|tenancy|neighbour|neighbor|driveway|car\s*port|carport|easement|right of way|blocking access|planning permission|shared (?:drive|access)/.test(
     t,
   )
 }
 
-/** Goods / trader / vehicle — checked before housing so car claims stay consumer. */
+/** Goods / trader / vehicle purchase — not bare \"car\" (matches driving-ban stories). */
 function looksConsumer(t: string): boolean {
-  return /refund|faulty|consumer|guarantee|warranty|trader|goods|garage|washing machine|distance selling|service.*paid|refuse to fix|\bcar\b|\bvehicle\b|dealer|fault codes?|\bbattery\b|\bmot\b|broke down|not as described/.test(
+  if (looksMotoring(t)) return false
+  return /refund|faulty|consumer|guarantee|warranty|trader|goods|garage|washing machine|distance selling|service.*paid|refuse to fix|dealer|fault codes?|\bbattery\b|\bmot\b|broke down|not as described|bought.*\b(car|vehicle)\b|\bpurchased\b.*\b(car|vehicle)\b/.test(
+    t,
+  )
+}
+
+/** Driving ban / disqualification / in-charge / Highway Code — checked before consumer. */
+function looksMotoring(t: string): boolean {
+  return /driving ban|disqualif|banned from driving|motoring|highway code|in charge of (?:the )?vehicle|in control of (?:the )?vehicle|turn(?:ing)? the engine|inflate (?:the )?tyres?|tyre pressure|licence (?:ban|suspension)|disqualified from driving/.test(
     t,
   )
 }
@@ -45,7 +53,12 @@ function detectMatter(text: string): MatterType {
   if (looksImmigration(t)) return 'immigration'
   if (/accident at work|workplace|injured|personal injury|\bpi\b|slipped|crash|whiplash/.test(t))
     return 'personal_injury'
-  // Consumer before housing: vehicle/goods stories must not flip on substring "rent"
+  // Housing neighbour / access before consumer (carport ≠ used-car goods)
+  if (looksHousing(t) && !/dealer|fault codes?|reject(?:ing)? (?:the )?car|board computer/.test(t))
+    return 'housing'
+  // Motoring / disqualification before consumer (bare \"car\" must not flip to goods)
+  if (looksMotoring(t)) return 'crime'
+  // Consumer before housing: vehicle/goods purchase stories must not flip on substring \"rent\"
   if (looksConsumer(t) && !looksHousing(t)) return 'consumer'
   if (looksHousing(t)) return 'housing'
   if (
@@ -60,7 +73,7 @@ function detectMatter(text: string): MatterType {
     return 'debt'
   if (looksConsumer(t)) return 'consumer'
   if (
-    /sentenc|magistrates|arrest|charg(?:ed|e)|bail|police station|criminal|offence|cps|witness statement|victim of crime|fraud|theft|assault/.test(
+    /sentenc|magistrates|arrest|charg(?:ed|e)|bail|police station|criminal|offence|cps|witness statement|victim of crime|fraud|theft|assault|driving ban|disqualif|motoring/.test(
       t,
     )
   )
@@ -120,7 +133,16 @@ export function createInitialSession(): SessionState {
     softFlags: [],
     safetyRisk: false,
     answeredPromptIds: [],
+    briefUnderstanding: '',
+    clientQuestion: '',
+    topicId: '',
   }
+}
+
+function looksLikeGoalOnlyRequest(text: string): boolean {
+  const t = text.trim()
+  if (t.length > 180) return false
+  return /^(?:i (?:just )?want(?:\s+to)?|i need(?:\s+a)?|looking (?:for|to)|hoping to|find a conveyanc)/i.test(t)
 }
 
 /** Heuristic detail sensing for Phase 1 (no API required). */
@@ -220,9 +242,15 @@ export function senseDetails(rawInput: string, prev: SessionState): SessionState
   if (
     (!whatHappened || looksLikeMultiBeatNarrative(text)) &&
     looksLikeStory &&
-    !/i want|i need a|find a conveyanc/i.test(text)
+    !looksLikeGoalOnlyRequest(text)
   ) {
     whatHappened = prev.whatHappened ? `${prev.whatHappened} ${text}` : text
+  }
+  if (!whatHappened.trim() && events.filter((e) => e.kind === 'event').length >= 3) {
+    const rich = [...prev.rawInputs, text].find(
+      (r) => r.trim().length >= 120 && looksLikeMultiBeatNarrative(r),
+    )
+    if (rich) whatHappened = rich.trim()
   }
   const causeMatch = text.match(
     /(?:caused by|because|due to|fault of|they (?:didn’t|did not|failed)|unsafe|negligen)\s*.+/i,

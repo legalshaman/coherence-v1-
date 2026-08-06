@@ -13,6 +13,7 @@ import { FrameChips } from './components/FrameChips'
 import { ClosingNextSteps } from './components/ClosingNextSteps'
 import { OslawView } from './components/OslawView'
 import { SraOrganisationView } from './components/SraOrganisationView'
+import { LoadingScreen } from './components/LoadingScreen'
 import { createInitialSession, senseDetails } from './lib/sense'
 import { summariseToLabel } from './lib/timelineExtract'
 import { nextPrompt } from './lib/questions'
@@ -20,6 +21,10 @@ import { predictiveOptions } from './lib/options'
 import { computeProgress, computeServiceConfidence } from './lib/slots'
 import { isBriefReady } from './lib/brief'
 import { enhanceQuestionWithLlm, getLlmStatus } from './lib/llmQuestion'
+import {
+  clarifiersForSession,
+} from './lib/llmOrchestrate'
+import { applyMasterToSession, runMasterOrchestrate, type HelpMatchResult } from './lib/masterAgent'
 import { proposeCoherentFrames } from './lib/frames'
 import { clearPersisted, loadPersisted, savePersisted } from './lib/persist'
 import { loadLawyerSession, type LawyerSession } from './lib/lawyerAuth'
@@ -210,10 +215,13 @@ export default function App() {
   const [selectedNode, setSelectedNode] = useState<string | undefined>()
   const [llmConfigured, setLlmConfigured] = useState(false)
   const [llmBusy, setLlmBusy] = useState(false)
+  const [llmPhase, setLlmPhase] = useState<'idle' | 'compiling' | 'grounding' | 'sharpening'>('idle')
+  const [skipEnhance, setSkipEnhance] = useState(false)
   const [addingDetail, setAddingDetail] = useState(false)
   const [notesAutoDownload, setNotesAutoDownload] = useState(false)
   const [lawyer, setLawyer] = useState<LawyerSession | null>(() => loadLawyerSession())
   const [selectedSraId, setSelectedSraId] = useState<string | null>(null)
+  const [helpMatch, setHelpMatch] = useState<HelpMatchResult | null>(null)
 
   const heuristicPrompt = useMemo(() => nextPrompt(session), [session])
   const [prompt, setPrompt] = useState<Prompt>(heuristicPrompt)
@@ -233,23 +241,30 @@ export default function App() {
   useEffect(() => {
     setPrompt(heuristicPrompt)
     if (
+      skipEnhance ||
       heuristicPrompt.id === 'open' ||
       heuristicPrompt.id === 'complete' ||
       session.rawInputs.length === 0
     ) {
       setLlmBusy(false)
+      setLlmPhase('idle')
+      if (skipEnhance) setSkipEnhance(false)
       return
     }
 
     const controller = new AbortController()
     const timer = window.setTimeout(() => {
       setLlmBusy(true)
+      setLlmPhase('sharpening')
       void enhanceQuestionWithLlm(session, heuristicPrompt, controller.signal)
         .then((enhanced) => {
           if (enhanced && !controller.signal.aborted) setPrompt(enhanced)
         })
         .finally(() => {
-          if (!controller.signal.aborted) setLlmBusy(false)
+          if (!controller.signal.aborted) {
+            setLlmBusy(false)
+            setLlmPhase('idle')
+          }
         })
     }, 120)
 
@@ -282,21 +297,87 @@ export default function App() {
   const closing = prompt.id === 'complete' && !addingDetail
   const servicesReady = serviceConfidence >= 0.75
 
-  function handleAnswer(value: string) {
+  async function handleAnswer(value: string) {
     setAddingDetail(false)
-    setSession((prev) => {
-      let next = senseDetails(value, prev)
-      next = applyGapAnswer(prompt.id, value, next)
-      if (prompt.id === 'goal' || prompt.id === 'gap_goal' || prompt.id === 'constraint_goal') {
-        next = { ...next, goal: next.goal || value.trim() }
+    const answeredId = prompt.id
+
+    // Heuristic baseline immediately so UI stays responsive
+    let next = senseDetails(value, session)
+    next = applyGapAnswer(answeredId, value, next)
+    if (answeredId === 'goal' || answeredId === 'gap_goal' || answeredId === 'constraint_goal') {
+      next = { ...next, goal: next.goal || value.trim() }
+    }
+    next = {
+      ...next,
+      answeredPromptIds: Array.from(new Set([...next.answeredPromptIds, answeredId])),
+    }
+    setSession(next)
+    setPrompt(nextPrompt(next))
+
+    if (!llmConfigured) return
+
+    const looksLikeStory =
+      value.trim().length >= 60 ||
+      /[.!?].+[.!?]/.test(value) ||
+      answeredId === 'open'
+    const hasTimelineContext =
+      next.events.length >= 2 ||
+      (next.whatHappened || '').length >= 80 ||
+      next.rawInputs.join(' ').length >= 120
+
+    if (!looksLikeStory && !hasTimelineContext) {
+      return
+    }
+
+    const controller = new AbortController()
+    setSkipEnhance(true)
+    setLlmBusy(true)
+    setLlmPhase('compiling')
+    try {
+      // Master: Brief → Classify → Retrieve → Ask → Answer + Critic (1 retry)
+      const phaseTimer = window.setTimeout(() => setLlmPhase('grounding'), 900)
+      const master = await runMasterOrchestrate(
+        session,
+        value,
+        nextPrompt(next),
+        controller.signal,
+        'intake',
+      )
+      window.clearTimeout(phaseTimer)
+
+      if (!master?.brief) {
+        setSkipEnhance(false)
+        return
       }
-      // Leaving complete: mark complete answered so a free-text "add detail" can reopen gaps via new input
+
+      next = applyMasterToSession(session, master, value)
       next = {
         ...next,
-        answeredPromptIds: Array.from(new Set([...next.answeredPromptIds, prompt.id])),
+        answeredPromptIds: Array.from(new Set([...next.answeredPromptIds, answeredId])),
       }
-      return next
-    })
+      clarifiersForSession(next)
+      setSession(next)
+      if (master.helpMatch) setHelpMatch(master.helpMatch)
+
+      if (master.ask?.text) {
+        setSkipEnhance(true)
+        setPrompt({
+          id: master.ask.id || 'master_ask',
+          kind: master.ask.kind === 'closed' ? 'closed' : 'open',
+          text: master.ask.text,
+          reason: master.ask.reason,
+          options: master.ask.options,
+        })
+      } else {
+        setSkipEnhance(false)
+        setPrompt(nextPrompt(next))
+      }
+    } catch {
+      setSkipEnhance(false)
+    } finally {
+      setLlmBusy(false)
+      setLlmPhase('idle')
+    }
   }
 
   function openNotes(download = false) {
@@ -345,6 +426,7 @@ export default function App() {
     clearPersisted()
     const fresh = createInitialSession()
     setSession(fresh)
+    setHelpMatch(null)
     setView('intake')
     setSelectedNode(undefined)
     setPrompt(nextPrompt(fresh))
@@ -365,6 +447,7 @@ export default function App() {
       <ServicesView
         session={session}
         frames={frames}
+        helpMatch={helpMatch}
         onBack={() => setView('intake')}
         onOpenSraFirm={(sraId) => {
           setSelectedSraId(sraId)
@@ -442,11 +525,20 @@ export default function App() {
 
   return (
     <div className="shell">
+      {llmBusy ? <LoadingScreen phase={llmPhase} /> : null}
       <div className="shell__brand">
         <span className="shell__mark">Legal Shaman</span>
         <span className="shell__product">
           Coherence · Intake
-          {llmConfigured ? (llmBusy ? ' · sharpening…' : ' · OpenRouter') : ''}
+          {llmConfigured
+            ? llmBusy
+              ? llmPhase === 'compiling'
+                ? ' · master agents…'
+                : llmPhase === 'grounding'
+                  ? ' · critic…'
+                  : ' · sharpening…'
+              : ' · OpenRouter'
+            : ''}
           {session.rawInputs.length > 0 || session.answeredPromptIds.includes('mode_fork') ? (
             <>
               {' · '}

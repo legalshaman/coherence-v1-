@@ -73,6 +73,19 @@ function corpus(session: SessionState): string {
     .toLowerCase()
 }
 
+/** True when the client has already given enough ordered narrative for intake. */
+export function hasRichNarrative(session: SessionState): boolean {
+  if (session.whatHappened.trim().length >= 40) return true
+  if (session.answeredPromptIds.includes('gap_incident_detail')) return true
+  const storyEvents = session.events.filter((e) => e.kind === 'event')
+  const eventText = storyEvents.map((e) => e.rawSpan || e.label).join(' ')
+  if (storyEvents.length >= 3) return true
+  if (storyEvents.length >= 2 && eventText.length >= 80) return true
+  const longestInput = Math.max(0, ...session.rawInputs.map((r) => r.trim().length))
+  if (longestInput >= 300 && storyEvents.length >= 2) return true
+  return false
+}
+
 function answered(session: SessionState, id: string): boolean {
   return session.answeredPromptIds.includes(id)
 }
@@ -110,7 +123,7 @@ export function knownCausationFacts(session: SessionState): string[] {
 function piGaps(session: SessionState): CausationGap[] {
   const c = corpus(session)
   const facts = new Set(knownCausationFacts(session))
-  const thinNarrative = session.whatHappened.trim().length < 40 && !answered(session, 'gap_incident_detail')
+  const thinNarrative = !hasRichNarrative(session)
 
   return [
     {
@@ -119,7 +132,7 @@ function piGaps(session: SessionState): CausationGap[] {
       priority: 100,
       kind: 'open',
       reason: 'Need a concrete incident narrative before cause can be tested.',
-      filled: !thinNarrative && (session.whatHappened.trim().length >= 40 || answered(session, 'gap_incident_detail')),
+      filled: !thinNarrative,
     },
     {
       id: 'gap_mechanism',
@@ -230,7 +243,7 @@ function housingGaps(session: SessionState): CausationGap[] {
       priority: 100,
       kind: 'open',
       reason: 'Need the housing story before cause can be built.',
-      filled: session.whatHappened.trim().length >= 40 || answered(session, 'gap_incident_detail'),
+      filled: hasRichNarrative(session),
     },
     {
       id: 'gap_housing_trigger',
@@ -313,7 +326,7 @@ function immigrationGaps(session: SessionState): CausationGap[] {
       priority: 100,
       kind: 'open',
       reason: 'Need the application/refusal sequence.',
-      filled: session.whatHappened.trim().length >= 40 || answered(session, 'gap_incident_detail'),
+      filled: hasRichNarrative(session),
     },
     {
       id: 'gap_refusal_reason',
@@ -383,7 +396,7 @@ function genericGaps(session: SessionState): CausationGap[] {
       priority: 100,
       kind: 'open',
       reason: 'Narrative first — then cause.',
-      filled: session.whatHappened.trim().length >= 40 || answered(session, 'gap_incident_detail'),
+      filled: hasRichNarrative(session),
     },
     {
       id: 'gap_breach',
@@ -448,7 +461,7 @@ function employmentGaps(session: SessionState): CausationGap[] {
       priority: 100,
       kind: 'open',
       reason: 'Need the work story before rights pathways.',
-      filled: session.whatHappened.trim().length >= 40 || answered(session, 'gap_incident_detail'),
+      filled: hasRichNarrative(session),
     },
     {
       id: 'gap_responsible',
@@ -516,7 +529,7 @@ function debtGaps(session: SessionState): CausationGap[] {
       priority: 100,
       kind: 'open',
       reason: 'Need the debt story and stage.',
-      filled: session.whatHappened.trim().length >= 40 || answered(session, 'gap_incident_detail'),
+      filled: hasRichNarrative(session),
     },
     {
       id: 'gap_breach',
@@ -573,7 +586,7 @@ function familyGaps(session: SessionState): CausationGap[] {
       priority: 100,
       kind: 'open',
       reason: 'Need the family story before pathways.',
-      filled: session.whatHappened.trim().length >= 40 || answered(session, 'gap_incident_detail'),
+      filled: hasRichNarrative(session),
     },
     {
       id: 'gap_responsible',
@@ -630,7 +643,7 @@ function consumerGaps(session: SessionState): CausationGap[] {
       priority: 100,
       kind: 'open',
       reason: 'Need the purchase story.',
-      filled: session.whatHappened.trim().length >= 40 || answered(session, 'gap_incident_detail'),
+      filled: hasRichNarrative(session),
     },
     {
       id: 'gap_responsible',

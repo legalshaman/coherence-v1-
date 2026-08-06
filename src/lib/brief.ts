@@ -6,6 +6,7 @@ import type { LegalFrame } from './frames'
 import type { LawyerReviewRecord, SolicitorBriefWithReview } from './lawyerLoop'
 import { matterLabel } from './services'
 import { missingSlots } from './slots'
+import { tidySentence } from './timelineExtract'
 
 export type { SolicitorBriefV0 } from './briefSchema'
 export { validateSolicitorBriefShape, SOLICITOR_BRIEF_REQUIRED_KEYS } from './briefSchema'
@@ -134,7 +135,7 @@ export function buildLawyerBrief(
   const timeline = session.events.map((e, i) => ({
     order: i + 1,
     when: e.dateApprox || 'Date not given',
-    event: e.label,
+    event: e.rawSpan ? tidySentence(e.rawSpan, 220) : e.label,
   }))
 
   const gaps = missingSlots(session).map((s) => s.label)
@@ -307,7 +308,7 @@ export function buildSolicitorBrief(
       order: i + 1,
       date_approx: e.dateApprox || '',
       date_precision: guessDatePrecision(e.dateApprox),
-      event: e.label,
+      event: e.rawSpan ? tidySentence(e.rawSpan, 220) : e.label,
       actors: [],
       source: 'client' as const,
       client_confirmed: true,

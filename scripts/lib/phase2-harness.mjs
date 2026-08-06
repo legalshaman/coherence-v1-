@@ -31,10 +31,18 @@ export function proposeFrameIds(text, mode = 'dispute') {
   const isDebt = /debt|bailiff|ccj|creditor|county court judgment/.test(t)
   const isFam =
     /divorce|custody|child arrangement|child contact|domestic|non-molestation|separat|partner left/.test(t)
-  const isCons =
-    /refund|faulty|trader|warranty|guarantee|consumer|gym membership|garage|washing machine|refuse to fix|broke down|\bcar\b|\bvehicle\b|dealer|fault codes?|\bbattery\b/.test(
+  const isMotoring =
+    /driving ban|disqualif|banned from driving|motoring|highway code|in charge of (?:the )?vehicle|in control of (?:the )?vehicle|inflate (?:the )?tyres?|tyre pressure|turn(?:ing)? the engine/.test(
       t,
     )
+  const isCons =
+    !isMotoring &&
+    /refund|faulty|trader|warranty|guarantee|consumer|gym membership|garage|washing machine|refuse to fix|broke down|dealer|fault codes?|\bbattery\b|bought.*\b(car|vehicle)\b|\bpurchased\b.*\b(car|vehicle)\b/.test(
+      t,
+    )
+  const isCrime =
+    isMotoring ||
+    /sentenc|magistrates|arrest|charg(?:ed|e)|bail|police station|criminal|offence|cps|fraud|theft|assault/.test(t)
 
   // Only enter immigration when explicit imm signals — never as "none of the above"
   if (isImm) {
@@ -85,6 +93,14 @@ export function proposeFrameIds(text, mode = 'dispute') {
     if (/domestic|abuse|injunction|non-molestation/.test(t)) add('fam-domestic')
     if (!ids.some((i) => i.startsWith('fam-'))) add('fam-general')
   }
+  if (isCrime) {
+    if (isMotoring || /driving ban|disqualif|in charge|in control|tyre|inflate|engine/.test(t))
+      add('crime-motoring')
+    if (/sentenc|magistrates|guilty|plea|conviction/.test(t)) add('crime-sentence')
+    if (/arrest|charg(?:ed|e)|accused|police interview|bail/.test(t)) add('crime-accused')
+    if (/victim|witness|assault|theft/.test(t)) add('crime-victim')
+    if (!ids.some((i) => i.startsWith('crime-'))) add('crime-general')
+  }
 
   // Neutral triage — do not default to immigration
   if (ids.length === 0) add('gen-advice')
@@ -98,6 +114,7 @@ export function domainForFrames(frameIds = []) {
   if (id.startsWith('debt-')) return 'debt'
   if (id.startsWith('fam-')) return 'family'
   if (id.startsWith('cons-')) return 'consumer'
+  if (id.startsWith('crime-')) return 'crime'
   if (id.startsWith('imm-')) return 'immigration'
   return null
 }
@@ -146,6 +163,14 @@ function scorePage(page, text, frameIds) {
   }
   if (/deport|remov|detain|return/.test(text) && /return|remov|detain/.test(page.id)) score += 5
   if (/adviser|solicitor|regulated|near me/.test(text) && /adviser/.test(page.id)) score += 5
+  if (
+    /driving ban|disqualif|in charge|tyre|inflate|engine|driveway|motoring/.test(text) &&
+    /motoring|driving|highway|disqual|licence|parking|crime|police|accused/.test(
+      `${page.id} ${page.title}`.toLowerCase(),
+    )
+  ) {
+    score += 10
+  }
   return score
 }
 

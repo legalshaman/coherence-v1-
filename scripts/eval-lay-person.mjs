@@ -5,7 +5,11 @@
  * Usage:
  *   node scripts/eval-lay-person.mjs
  *   node scripts/eval-lay-person.mjs --json
+ *   node scripts/eval-lay-person.mjs --llm   # delegates to eval-orchestrate.mjs when key set
  */
+import { spawnSync } from 'node:child_process'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import {
   proposeFrameIds,
   domainForFrames,
@@ -20,6 +24,17 @@ import {
 } from './lib/timeline-extract.mjs'
 
 const asJson = process.argv.includes('--json')
+const wantLlm = process.argv.includes('--llm')
+
+if (wantLlm) {
+  const here = path.dirname(fileURLToPath(import.meta.url))
+  const r = spawnSync(process.execPath, [path.join(here, 'eval-orchestrate.mjs')], {
+    cwd: path.resolve(here, '..'),
+    encoding: 'utf8',
+    stdio: 'inherit',
+  })
+  process.exit(r.status ?? 1)
+}
 
 const uid = () => Math.random().toString(36).slice(2, 10)
 
@@ -182,6 +197,12 @@ function senseDetails(rawInput, prev) {
   const safetyRisk =
     prev.safetyRisk || /immediate danger|homeless tonight|threaten to (?:kill|hurt)|domestic abuse|hit me|scared to go home/i.test(lower)
 
+function looksLikeGoalOnlyRequest(text) {
+  const t = text.trim()
+  if (t.length > 180) return false
+  return /^(?:i (?:just )?want(?:\s+to)?|i need(?:\s+a)?|looking (?:for|to)|hoping to|find a conveyanc)/i.test(t)
+}
+
   let whatHappened = prev.whatHappened
   let howCaused = prev.howCaused
   const looksLikeStory =
@@ -192,9 +213,15 @@ function senseDetails(rawInput, prev) {
   if (
     (!whatHappened || looksLikeMultiBeatNarrative(text)) &&
     looksLikeStory &&
-    !/i want|i need a|find a conveyanc/i.test(text)
+    !looksLikeGoalOnlyRequest(text)
   ) {
     whatHappened = prev.whatHappened ? `${prev.whatHappened} ${text}` : text
+  }
+  if (!whatHappened.trim() && events.filter((e) => e.kind === 'event').length >= 3) {
+    const rich = [...prev.rawInputs, text].find(
+      (r) => r.trim().length >= 120 && looksLikeMultiBeatNarrative(r),
+    )
+    if (rich) whatHappened = rich.trim()
   }
   const causeMatch = text.match(/(?:caused by|because|due to|fault of|they (?:didn’t|did not|failed)|unsafe|negligen)\s*.+/i)
   if (!howCaused && causeMatch) howCaused = causeMatch[0].trim()
@@ -276,11 +303,20 @@ function nextAsk(session) {
     }
   }
   if ((session.whatHappened || '').trim().length < 40) {
-    return {
-      id: 'gap_incident_detail',
-      text: 'Can you walk through what happened, in order?',
-      theme: 'timeline',
-      source: 'gap',
+    const storyEvents = (session.events || []).filter((e) => e.kind === 'event')
+    const eventText = storyEvents.map((e) => e.rawSpan || e.label).join(' ')
+    const longestInput = Math.max(0, ...(session.rawInputs || []).map((r) => r.trim().length))
+    const richTimeline =
+      storyEvents.length >= 3 ||
+      (storyEvents.length >= 2 && eventText.length >= 80) ||
+      (longestInput >= 300 && storyEvents.length >= 2)
+    if (!richTimeline) {
+      return {
+        id: 'gap_incident_detail',
+        text: 'Can you walk through what happened, in order?',
+        theme: 'timeline',
+        source: 'gap',
+      }
     }
   }
   return {

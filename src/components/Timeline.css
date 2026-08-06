@@ -128,6 +128,20 @@
   border-bottom-width: 2px;
 }
 
+.timeline__detail {
+  margin: 0.35rem 0 0;
+  font-size: 0.78rem;
+  line-height: 1.35;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ink-faint);
+  max-height: 4.5rem;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+
 .timeline__edit-actions {
   display: flex;
   gap: 0.35rem;

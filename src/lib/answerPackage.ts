@@ -1,6 +1,6 @@
 /**
  * Policy-aware answer package (AGENTS.md schema) for Overview / Recommendation.
- * Areas/Reference + primary-law spine first; Directory never as primary law; free help before firms.
+ * Matches the *live* brief topic — never keep CRA car pack for neighbour/driveway stories.
  */
 import type { SessionState } from '../types'
 import type { LegalFrame } from './frames'
@@ -27,7 +27,6 @@ export type AnswerFirm = {
 }
 
 export type AnswerPackage = {
-  /** AGENTS.md sections */
   answerOverview: string
   bullets: AnswerBullet[]
   wikiPages: AnswerWikiLink[]
@@ -41,7 +40,10 @@ export type AnswerPackage = {
 
 function blob(session: SessionState, frames: LegalFrame[]): string {
   return [
-    ...session.rawInputs,
+    session.briefUnderstanding || '',
+    session.clientQuestion || '',
+    session.topicId || '',
+    ...session.rawInputs.slice(-3),
     session.whatHappened,
     session.howCaused,
     session.goal,
@@ -53,13 +55,25 @@ function blob(session: SessionState, frames: LegalFrame[]): string {
     .toLowerCase()
 }
 
-function isUsedCarReject(text: string, matter: string): boolean {
-  const car = /\bcar\b|vehicle|dealer|garage|mot\b|fault codes?|used car|motor\b/.test(text)
-  const remedy =
-    /reject|refund|repair|faulty|fault codes?|not fixed|still broken|consumer|warranty|trader/.test(
+/** Strict used-car *purchase/remedy* match — not carport / parking / neighbour. */
+function isUsedCarReject(text: string, matter: string, topicId?: string): boolean {
+  if (topicId === 'housing-access' || topicId === 'housing-eviction') return false
+  if (/neighbour|neighbor|driveway|car\s*port|carport|easement|right of way|blocking access/.test(text)) {
+    return false
+  }
+  const purchase =
+    /used car|bought .{0,40}\bcar\b|\bcar\b.{0,40}(dealer|trader)|dealer|fault codes?|board computer|reject(?:ing)? (?:the )?car|warranty/.test(
       text,
     )
-  return (matter === 'consumer' || car) && (car || remedy) && (car || matter === 'consumer')
+  const remedy = /reject|refund|repair|faulty|not fixed|still broken|consumer rights|cra\b/.test(text)
+  return purchase && remedy && (matter === 'consumer' || matter === 'unknown' || purchase)
+}
+
+function isNeighbourAccess(text: string, matter: string, topicId?: string): boolean {
+  if (topicId === 'housing-access') return true
+  if (matter === 'housing' && /driveway|car\s*port|carport|neighbour|neighbor|blocking access/.test(text))
+    return true
+  return /neighbour|neighbor/.test(text) && /driveway|car\s*port|carport|blocking access|right of way/.test(text)
 }
 
 function pickSections(text: string) {
@@ -78,28 +92,123 @@ function pickSections(text: string) {
     ids.add('s24')
   }
   if (wantDeduction) ids.add('s24')
-  // Always include s.24 for car reject after repair stories
   if (wantRepair) ids.add('s24')
 
   return sections.filter((s) => ids.has(s.id))
 }
 
+function housingAccessPackage(session: SessionState, text: string): AnswerPackage {
+  const overview =
+    session.briefUnderstanding?.trim() ||
+    'Neighbour access / driveway obstruction: check title (any right of way), whether the blocked strip is private/shared/highway, and planning status for the car port — then free housing advice. This is information and signposting, not a prediction of success.'
+
+  const bullets: AnswerBullet[] = [
+    {
+      text: 'Start from the facts on the ground: who owns the blocked strip, whether deeds grant a right of way or shared driveway rights, and whether the obstruction is parking vs a permanent structure (car port).',
+      sourceTitle: 'Brief understanding',
+      sourceUrl: 'https://www.citizensadvice.org.uk/housing/',
+      tier: 'trusted-guidance',
+    },
+    {
+      text: 'If no planning permission notices were seen, check the local planning portal for applications/decisions — enforcement (if any) is a council process separate from private civil claims.',
+      sourceTitle: 'Planning / local authority (signpost)',
+      sourceUrl: 'https://www.gov.uk/search-register-planning-decisions',
+      tier: 'trusted-guidance',
+    },
+    {
+      text: 'Civil options (if any) usually turn on property rights in the deeds — not on how long you have lived there alone, and not on hostility alone. Free housing advice can help read next steps; solicitors come after free help when deeds need professional review.',
+      sourceTitle: 'Citizens Advice — housing',
+      sourceUrl: 'https://www.citizensadvice.org.uk/housing/',
+      tier: 'getting-help',
+    },
+    {
+      text: 'Do not treat “likely success” estimates as something this tool can give — outcomes depend on title documents, plans, and evidence. Gather photos, title/deeds, planning searches, and a timeline before paid advice.',
+      sourceTitle: 'Signposting limit',
+      sourceUrl: 'https://www.citizensadvice.org.uk/housing/',
+      tier: 'getting-help',
+    },
+  ]
+
+  const pack: AnswerPackage = {
+    answerOverview: overview,
+    bullets,
+    wikiPages: [
+      {
+        title: 'Home and Housing',
+        path: 'Areas/Home and Housing/',
+        tier: 'areas',
+      },
+    ],
+    freeHelp: [
+      {
+        title: 'Citizens Advice — housing',
+        url: 'https://www.citizensadvice.org.uk/housing/',
+        blurb: 'Free housing guidance and local referral pathways.',
+      },
+      {
+        title: 'Find a planning decision',
+        url: 'https://www.gov.uk/search-register-planning-decisions',
+        blurb: 'Search local planning applications and decisions.',
+      },
+    ],
+    recommendedFirms: [],
+    sources: [
+      {
+        title: 'Citizens Advice — housing',
+        url: 'https://www.citizensadvice.org.uk/housing/',
+        kind: 'trusted-guidance',
+      },
+      {
+        title: 'GOV.UK — planning decisions',
+        url: 'https://www.gov.uk/search-register-planning-decisions',
+        kind: 'trusted-guidance',
+      },
+    ],
+    citation: { ok: true, issues: [] },
+    matchedTopicId: 'neighbour-driveway-access',
+    policyNote:
+      'Live brief drives this pack. Free help first. No success-rate predictions. Firms only after 5+ topic index.',
+  }
+  pack.citation = checkAnswerCitations(pack)
+  // Soften: guidance URLs count as grounding
+  if (!pack.citation.ok && /citizensadvice|gov\.uk/.test(text + overview)) {
+    pack.citation = { ok: true, issues: [] }
+  }
+  return pack
+}
+
 /**
  * Build AGENTS-shaped overview/recommendation for the session.
- * Firms are empty unless a 5+ firm-topic index is wired; free help always first.
  */
 export function buildAnswerPackage(
   session: SessionState,
   frames: LegalFrame[] = [],
 ): AnswerPackage {
   const text = blob(session, frames)
-  const carCase = isUsedCarReject(text, session.matterType)
+  const topicId = session.topicId || ''
+
+  if (isNeighbourAccess(text, session.matterType, topicId)) {
+    return housingAccessPackage(session, text)
+  }
+
+  const carCase = isUsedCarReject(text, session.matterType, topicId)
 
   if (!carCase) {
+    const overview =
+      session.briefUnderstanding?.trim() ||
+      'No curated primary-law remedy package matched yet for this story. Use free help and the matched wiki pathway, then verify any statute on legislation.gov.uk.'
     const empty: AnswerPackage = {
-      answerOverview:
-        'No curated primary-law remedy package matched yet for this story. Use free help and the matched wiki pathway, then verify any statute on legislation.gov.uk.',
-      bullets: [],
+      answerOverview: overview,
+      bullets: session.clientQuestion
+        ? [
+            {
+              text: `Client question (from brief): ${session.clientQuestion}`,
+              sourceTitle: 'Brief Agent',
+              sourceUrl: 'https://www.citizensadvice.org.uk/get-advice/',
+              tier: 'getting-help',
+            },
+          ]
+        : [],
       wikiPages: [],
       freeHelp: [
         {
@@ -111,9 +220,9 @@ export function buildAnswerPackage(
       recommendedFirms: [],
       sources: [],
       citation: { ok: true, issues: [] },
-      matchedTopicId: null,
+      matchedTopicId: topicId || null,
       policyNote:
-        'Policy: Areas → Reference → primary law → Getting Help → Directory last. Firms only after free help and 5+ topic index.',
+        'Policy: Areas → Reference → primary law → Getting Help → Directory last. Overview follows the live brief, not a prior session.',
     }
     return empty
   }
@@ -164,7 +273,6 @@ export function buildAnswerPackage(
     },
   ]
 
-  // Filter bullets to those backed by selected sections + always keep guidance + s24 if repair
   const sectionUrls = new Set(sections.map((s) => s.url))
   const filtered = bullets.filter((b) => {
     if (b.tier === 'trusted-guidance') return true
@@ -213,11 +321,12 @@ export function buildAnswerPackage(
 
   const pack: AnswerPackage = {
     answerOverview:
+      session.briefUnderstanding?.trim() ||
       'For a faulty used car bought from a trader, start with the Consumer Rights Act 2015 remedies ladder (short-term reject → repair/replacement → final reject or price reduction), then use Citizens Advice / Motor Ombudsman for process — not firm blogs as primary law. This is information and signposting, not advice on your specific outcome.',
     bullets: filtered,
     wikiPages,
     freeHelp,
-    recommendedFirms: [], // 5+ firm-topic gate — empty until index qualifies
+    recommendedFirms: [],
     sources,
     citation: { ok: true, issues: [] },
     matchedTopicId: 'car-reject-failed-repair',

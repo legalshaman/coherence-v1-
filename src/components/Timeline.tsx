@@ -97,6 +97,11 @@ export function Timeline({
                     }
                   }}
                 />
+                {activeEvent.rawSpan && activeEvent.rawSpan !== activeEvent.label && (
+                  <p className="timeline__detail" title={activeEvent.rawSpan}>
+                    {activeEvent.rawSpan}
+                  </p>
+                )}
               </label>
               <label className="timeline__field timeline__field--narrow">
                 <span>When</span>

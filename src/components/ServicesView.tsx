@@ -6,11 +6,13 @@ import {
   matterLabel,
   type HelpPack,
 } from '../lib/services'
+import type { HelpMatchResult } from '../lib/masterAgent'
 import './ServicesView.css'
 
 interface Props {
   session: SessionState
   frames?: LegalFrame[]
+  helpMatch?: HelpMatchResult | null
   onBack: () => void
   onOpenSraFirm?: (sraId: string) => void
 }
@@ -126,7 +128,7 @@ function FreeHelpSection({
   )
 }
 
-export function ServicesView({ session, frames = [], onBack, onOpenSraFirm }: Props) {
+export function ServicesView({ session, frames = [], helpMatch = null, onBack, onOpenSraFirm }: Props) {
   const [pack, setPack] = useState<HelpPack | null>(null)
   const [loading, setLoading] = useState(true)
 
@@ -242,7 +244,41 @@ export function ServicesView({ session, frames = [], onBack, onOpenSraFirm }: Pr
     rows: signpostGroupMap.get(title) ?? [],
   }))
 
-  const freeRows: Row[] = [...signRows, ...aidRows, ...proRows]
+  const agentFreeRows: Row[] =
+    helpMatch?.freeHelp.map((s) => ({
+      id: s.id,
+      type: 'HelpMatch · free',
+      title: s.title,
+      blurb: s.blurb,
+      url: s.url,
+      phone: s.phone,
+    })) ?? []
+
+  const agentDirRows: Row[] =
+    helpMatch?.directories.map((s) => ({
+      id: s.id,
+      type: 'HelpMatch · directory',
+      title: s.title,
+      blurb: s.blurb,
+      url: s.url,
+    })) ?? []
+
+  const agentSolRows: Row[] =
+    helpMatch?.solicitors.map((s) => ({
+      id: s.id,
+      type: 'HelpMatch · solicitor signpost',
+      title: s.title,
+      blurb: s.blurb,
+      url: s.url,
+      sraId: s.sraId,
+    })) ?? []
+
+  const freeRows: Row[] = [
+    ...agentFreeRows,
+    ...signRows.filter((r) => !agentFreeRows.some((a) => a.title === r.title)),
+    ...aidRows,
+    ...proRows,
+  ]
 
   const guidanceRows: Row[] = [...phase2Rows, ...v1Rows]
 
@@ -251,6 +287,8 @@ export function ServicesView({ session, frames = [], onBack, onOpenSraFirm }: Pr
     !freeRows.length &&
     !sraRows.length &&
     !dirRows.length &&
+    !agentDirRows.length &&
+    !agentSolRows.length &&
     !guidanceRows.length
 
   return (
@@ -261,6 +299,19 @@ export function ServicesView({ session, frames = [], onBack, onOpenSraFirm }: Pr
         </button>
         <h1 className="services__title">Matching help</h1>
         <p className="services__sub">{placeLine}</p>
+        {helpMatch && (
+          <p className="services__hint">
+            HelpMatch: free help first ({helpMatch.freeHelp.length}), directories (
+            {helpMatch.directories.length}), then SRA solicitors ({helpMatch.solicitors.length}) —
+            policy <code>{helpMatch.policy}</code>
+            {helpMatch.sra?.reachable
+              ? ` · live register ${helpMatch.sra.total?.toLocaleString() ?? '—'} orgs`
+              : helpMatch.sra?.configured
+                ? ' · live SRA unreachable (start Podman Postgres on :5433)'
+                : ' · live SRA offline (set DATABASE_URL)'}
+            .
+          </p>
+        )}
         {pack && !loading && pack.sraFirms.length > 0 && !session.locationHint && (
           <p className="services__hint">
             Add your town or postcode on the timeline to rank nearby Consumer solicitors first.
@@ -281,8 +332,8 @@ export function ServicesView({ session, frames = [], onBack, onOpenSraFirm }: Pr
             {pack.meta.sra?.reachable
               ? `Live SRA register: ${pack.meta.sra.total?.toLocaleString() ?? '—'} organisations.`
               : pack.meta.sra?.configured
-                ? 'Live SRA register temporarily unreachable — restart Postgres (`docker restart legal-shaman-pg`) then refresh.'
-                : 'SRA live search offline (set DATABASE_URL).'}{' '}
+                ? 'Live SRA register temporarily unreachable — start Podman Postgres (`./podman-postgres-data.sh` on :5433) then refresh.'
+                : 'SRA live search offline (set DATABASE_URL to 127.0.0.1:5433).'}{' '}
             Not legal advice — verify live pages and regulation yourself.
           </p>
         )}
@@ -294,16 +345,36 @@ export function ServicesView({ session, frames = [], onBack, onOpenSraFirm }: Pr
         <p className="services__blurb">No matches yet — try adding a place or more detail.</p>
       ) : (
         <>
+          {agentFreeRows.length > 0 && (
+            <Section title="HelpMatch — free help first" rows={agentFreeRows} onOpenSraFirm={onOpenSraFirm} />
+          )}
           <FreeHelpSection
             signpostGroups={signpostGroups}
             legalAid={aidRows}
             probono={proRows}
           />
-          <Section
-            title="SRA-regulated solicitors (live register)"
-            rows={sraRows}
-            onOpenSraFirm={onOpenSraFirm}
-          />
+          {agentDirRows.length > 0 && (
+            <Section
+              title="HelpMatch — find a regulated solicitor"
+              rows={agentDirRows}
+              onOpenSraFirm={onOpenSraFirm}
+            />
+          )}
+          {agentSolRows.length > 0 && (
+            <Section
+              title="HelpMatch — SRA solicitors (after free help)"
+              rows={agentSolRows}
+              onOpenSraFirm={onOpenSraFirm}
+            />
+          )}
+          {/* Fallback live list only when HelpMatch did not already return SRA hits */}
+          {(!(helpMatch?.solicitors || []).some((s) => s.type === 'sra-live' || s.id?.startsWith('sra-live:'))) && (
+            <Section
+              title="SRA-regulated solicitors (live register)"
+              rows={sraRows}
+              onOpenSraFirm={onOpenSraFirm}
+            />
+          )}
           <Section title="Official directories" rows={dirRows} />
           <Section title="Guidance (UK legal wiki)" rows={guidanceRows} />
         </>
@@ -311,8 +382,8 @@ export function ServicesView({ session, frames = [], onBack, onOpenSraFirm }: Pr
 
       <p className="services__note">
         Signposts only — verify regulation and suitability yourself. Not a recommendation ranking. Not legal
-        advice. SRA firm cards come from the live synced register when DATABASE_URL is available; otherwise use
-        the official directory links below.
+        advice. HelpMatch runs in the master pipeline (free help first). SRA firm cards come from the live
+        synced register when DATABASE_URL is available; otherwise use the official directory links.
       </p>
     </div>
   )

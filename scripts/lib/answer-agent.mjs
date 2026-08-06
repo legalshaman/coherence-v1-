@@ -1,0 +1,287 @@
+/**
+ * Answer Agent (Node) — builds AGENTS-shaped overview from topicId / brief.
+ * Mirrors src/lib/answerPackage.ts for master orchestration offline + API.
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { getContracts } from './critic.mjs'
+
+const __dir = path.dirname(fileURLToPath(import.meta.url))
+const CRA_PATH = path.join(__dir, '../../src/data/primaryLaw/craGoodsRemedies.json')
+
+function loadCra() {
+  try {
+    return JSON.parse(fs.readFileSync(CRA_PATH, 'utf8'))
+  } catch {
+    return { sections: [], remedyPage: {}, trustedGuidance: [] }
+  }
+}
+
+function citeCheck(pack) {
+  const errors = []
+  const blob = `${pack.answerOverview} ${JSON.stringify(pack.sources || [])}`
+  if (/Directory\/Firms/i.test(blob) && /legislation\.gov|CRA|primary/i.test(blob)) {
+    errors.push('Directory cited near primary law')
+  }
+  if (!pack.sources?.length && pack.matchedTopicId === 'car-reject-failed-repair') {
+    errors.push('car pack missing sources')
+  }
+  return { ok: errors.length === 0, errors: errors, warnings: [] }
+}
+
+function housingPack({ understanding, clientQuestion, critique }) {
+  const overview =
+    (understanding || '').trim() ||
+    'Neighbour access / driveway obstruction: check title (right of way), whether the blocked strip is private/shared/highway, and planning status — then free housing advice. Information only — not a success prediction.'
+
+  let bullets = [
+    {
+      text: 'Establish who owns the blocked strip and whether deeds grant a right of way or shared driveway rights.',
+      sourceTitle: 'Brief understanding',
+      sourceUrl: 'https://www.citizensadvice.org.uk/housing/',
+      tier: 'trusted-guidance',
+    },
+    {
+      text: 'Check the local planning portal for any car-port application or decision — council enforcement is separate from private civil routes.',
+      sourceTitle: 'GOV.UK planning',
+      sourceUrl: 'https://www.gov.uk/search-register-planning-decisions',
+      tier: 'trusted-guidance',
+    },
+    {
+      text: 'Civil options turn on property rights in the deeds — not hostility alone. Free housing advice first; solicitors after free help when deeds need review.',
+      sourceTitle: 'Citizens Advice — housing',
+      sourceUrl: 'https://www.citizensadvice.org.uk/housing/',
+      tier: 'getting-help',
+    },
+    {
+      text: 'This tool does not predict how successful a challenge would be — outcomes depend on title, plans, and evidence.',
+      sourceTitle: 'Signposting limit',
+      sourceUrl: 'https://www.citizensadvice.org.uk/housing/',
+      tier: 'getting-help',
+    },
+  ]
+
+  if (critique && /CRA|used-car|trader/i.test(critique)) {
+    // Retry bias: strip any residual car language
+    bullets = bullets.filter((b) => !/trader|used car|CRA/i.test(b.text))
+  }
+
+  if (clientQuestion) {
+    bullets.unshift({
+      text: `Client question (from brief): ${clientQuestion} — answered with signpost routes only, not outcome odds.`,
+      sourceTitle: 'Brief Agent',
+      sourceUrl: 'https://www.citizensadvice.org.uk/get-advice/',
+      tier: 'getting-help',
+    })
+  }
+
+  const pack = {
+    answerOverview: overview,
+    bullets,
+    wikiPages: [{ title: 'Home and Housing', path: 'Areas/Home and Housing/', tier: 'areas' }],
+    freeHelp: [
+      {
+        title: 'Citizens Advice — housing',
+        url: 'https://www.citizensadvice.org.uk/housing/',
+        blurb: 'Free housing guidance and local referral pathways.',
+      },
+      {
+        title: 'Find a planning decision',
+        url: 'https://www.gov.uk/search-register-planning-decisions',
+        blurb: 'Search local planning applications and decisions.',
+      },
+    ],
+    recommendedFirms: [],
+    sources: [
+      {
+        title: 'Citizens Advice — housing',
+        url: 'https://www.citizensadvice.org.uk/housing/',
+        kind: 'trusted-guidance',
+      },
+      {
+        title: 'GOV.UK — planning decisions',
+        url: 'https://www.gov.uk/search-register-planning-decisions',
+        kind: 'trusted-guidance',
+      },
+    ],
+    matchedTopicId: 'neighbour-driveway-access',
+    policyNote: 'Live brief drives this pack. Free help first. No success-rate predictions.',
+  }
+  pack.citation = citeCheck(pack)
+  return pack
+}
+
+function carPack({ understanding, critique }) {
+  const cra = loadCra()
+  const sections = (cra.sections || []).filter((s) =>
+    ['s9', 's19', 's22', 's23', 's24'].includes(s.id),
+  )
+  const pack = {
+    answerOverview:
+      (understanding || '').trim() ||
+      'For a faulty used car bought from a trader, start with the Consumer Rights Act 2015 remedies ladder (short-term reject → repair/replacement → final reject or price reduction), then Citizens Advice / Motor Ombudsman — not firm blogs as primary law.',
+    bullets: [
+      {
+        text: 'Used car from a trader must be of satisfactory quality, fit for purpose, and as described (CRA ss.9–11).',
+        sourceTitle: 'CRA s.9',
+        sourceUrl: 'https://www.legislation.gov.uk/ukpga/2015/15/section/9',
+        tier: 'primary-law',
+      },
+      {
+        text: 'After one failed repair/replacement, final reject or price reduction may be available (CRA s.24(5)–(7)).',
+        sourceTitle: 'CRA s.24',
+        sourceUrl: 'https://www.legislation.gov.uk/ukpga/2015/15/section/24',
+        tier: 'primary-law',
+      },
+      {
+        text: 'Motor vehicles may have a use deduction on final reject even within six months (CRA s.24(10)).',
+        sourceTitle: 'CRA s.24(10)',
+        sourceUrl: 'https://www.legislation.gov.uk/ukpga/2015/15/section/24',
+        tier: 'primary-law',
+      },
+    ],
+    wikiPages: [
+      {
+        title: cra.remedyPage?.title || 'Rejecting a faulty used car',
+        path: cra.remedyPage?.wikiPath || '',
+        tier: 'areas',
+      },
+    ],
+    freeHelp: [
+      {
+        title: 'Citizens Advice — used car',
+        url: 'https://www.citizensadvice.org.uk/consumer/buying-or-repairing-a-car/buying-a-used-car/',
+        blurb: 'Free rights framing.',
+      },
+    ],
+    recommendedFirms: [],
+    sources: sections.map((s) => ({ title: s.label, url: s.url, kind: 'primary-law' })),
+    matchedTopicId: 'car-reject-failed-repair',
+    policyNote: 'Free help first. Directory never primary law.',
+  }
+  if (critique && /housing|driveway/i.test(critique)) {
+    // Should not rebuild car pack when critic says housing — caller should switch topic
+  }
+  pack.citation = citeCheck(pack)
+  return pack
+}
+
+function motoringPack({ understanding }) {
+  const pack = {
+    answerOverview:
+      (understanding || '').trim() ||
+      'Driving whilst disqualified concerns driving on a road — maintenance on private land is a different fact pattern. Information and signposting only.',
+    bullets: [
+      {
+        text: 'Road Traffic Act 1988 s.103 is about driving (or obtaining a licence) while disqualified — not merely owning a car.',
+        sourceTitle: 'RTA 1988 s.103',
+        sourceUrl: 'https://www.legislation.gov.uk/ukpga/1988/52/section/103',
+        tier: 'primary-law',
+      },
+    ],
+    wikiPages: [
+      {
+        title: 'Driving whilst disqualified',
+        path: 'Areas/Driving and Parking/Motoring Offences/Driving whilst disqualified.md',
+        tier: 'areas',
+      },
+    ],
+    freeHelp: [
+      {
+        title: 'Citizens Advice',
+        url: 'https://www.citizensadvice.org.uk/get-advice/',
+        blurb: 'Free guidance.',
+      },
+    ],
+    recommendedFirms: [],
+    sources: [
+      {
+        title: 'RTA 1988 s.103',
+        url: 'https://www.legislation.gov.uk/ukpga/1988/52/section/103',
+        kind: 'primary-law',
+      },
+    ],
+    matchedTopicId: 'driving-ban-tyres',
+    policyNote: 'No outcome prediction.',
+  }
+  pack.citation = citeCheck(pack)
+  return pack
+}
+
+function genericPack({ understanding, clientQuestion, topicId }) {
+  const pack = {
+    answerOverview:
+      (understanding || '').trim() ||
+      'No curated remedy pack matched yet. Use free help and verify any statute on legislation.gov.uk.',
+    bullets: clientQuestion
+      ? [
+          {
+            text: `Client question: ${clientQuestion}`,
+            sourceTitle: 'Brief Agent',
+            sourceUrl: 'https://www.citizensadvice.org.uk/get-advice/',
+            tier: 'getting-help',
+          },
+        ]
+      : [],
+    wikiPages: [],
+    freeHelp: [
+      {
+        title: 'Citizens Advice',
+        url: 'https://www.citizensadvice.org.uk/get-advice/',
+        blurb: 'Free guidance and local referral.',
+      },
+    ],
+    recommendedFirms: [],
+    sources: [],
+    matchedTopicId: topicId || null,
+    policyNote: 'Overview follows live brief.',
+  }
+  pack.citation = citeCheck(pack)
+  return pack
+}
+
+/**
+ * @param {{ topicId?: string, matterType?: string, understanding?: string, clientQuestion?: string, latestText?: string, critique?: string }} opts
+ */
+export function runAnswerAgent(opts = {}) {
+  const contracts = getContracts()
+  let topicId = opts.topicId || 'general'
+  const text = String(opts.latestText || '')
+
+  // Force topic from text if critic forced retry away from wrong pack
+  if (/driving ban|disqualif|banned from driving/i.test(text)) topicId = 'crime-motoring'
+  else if (/neighbour|neighbor|car\s*port|carport|blocking access/i.test(text)) topicId = 'housing-access'
+  else if (/driveway/i.test(text) && /neighbour|planning|car\s*port/i.test(text)) topicId = 'housing-access'
+  else if (/used car|dealer|fault codes?|reject(?:ing)? (?:the )?car/i.test(text) && !/carport/i.test(text))
+    topicId = 'consumer-car'
+
+  if (opts.critique && /housing-access|driveway|CRA used-car/i.test(opts.critique)) {
+    if (/neighbour|driveway|car\s*port/i.test(text)) topicId = 'housing-access'
+  }
+
+  const expected = (contracts.topicPackMap || {})[topicId]
+
+  if (topicId === 'housing-access' || expected === 'neighbour-driveway-access') {
+    return runWithMeta(housingPack(opts), topicId)
+  }
+  if (topicId === 'consumer-car' || expected === 'car-reject-failed-repair') {
+    return runWithMeta(carPack(opts), topicId)
+  }
+  if (topicId === 'crime-motoring' || expected === 'driving-ban-tyres') {
+    return runWithMeta(motoringPack(opts), topicId)
+  }
+  return runWithMeta(genericPack({ ...opts, topicId }), topicId)
+}
+
+function runWithMeta(pack, topicId) {
+  return { agent: 'answer', topicId, package: pack }
+}
+
+/**
+ * Cite agent wrapper.
+ */
+export function runCiteAgent(answerPackage) {
+  const cite = answerPackage?.citation || citeCheck(answerPackage || {})
+  return { agent: 'cite', ...cite }
+}

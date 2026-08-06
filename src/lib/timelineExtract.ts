@@ -37,7 +37,18 @@ const EVENT_PATTERNS: { re: RegExp; label: string }[] = [
     label: 'Vehicle fault reported',
   },
   { re: /replaced.*battery|rectif|repaired|fixed.*car/i, label: 'Repair or replacement attempted' },
-  { re: /refus.*fix|won'?t fix|rejected.*claim|refuse to fix|refuse to repair/i, label: 'Trader refused remedy' },
+  {
+    re: /refus(?:e|ed|es|ing).*(?:fix|repair|refund|remedy)|won'?t (?:fix|repair|refund)|(?:fix|repair|refund).*(?:refus|reject)/i,
+    label: 'Trader refused remedy',
+  },
+  { re: /reject(?:ing|ed) the (?:car|vehicle)|seeking a refund|sought a refund/i, label: 'Rejected goods / sought refund' },
+  { re: /independent (?:auto )?electrician|independent (?:report|inspection|scan)/i, label: 'Independent inspection obtained' },
+  { re: /court money claim|issued a (?:court )?claim|money claim online/i, label: 'Court claim issued' },
+  { re: /passed it to their legal team|legal rep|legal team/i, label: 'Referred to legal team' },
+  {
+    re: /doesn'?t count as their one opportunity|one opportunity to repair|charged me for the battery/i,
+    label: 'CRA repair-opportunity dispute',
+  },
   { re: /misunderstanding/i, label: 'Dealer claimed a misunderstanding' },
   { re: /paid for (?:the )?(?:battery|repair|part)/i, label: 'Paid for repair / parts' },
   { re: /complain|wrote (to|a letter)|sent a letter|template letter/i, label: 'Complaint raised' },
@@ -70,6 +81,11 @@ function extractDate(chunk: string): string | undefined {
 
 const LABEL_MAX = 78
 const LABEL_MIN = 24
+/** Beats at least this long keep the client's wording instead of a generic canned label. */
+const DETAILED_BEAT_MIN = 55
+
+const BEAT_SPLIT_RE =
+  /(?<=[.!?])\s+(?=[A-Z"'(£])|[;]\s+|¶|\s+[,]?\s*and then\s+|\s+then\s+|\s+after that\s+|\s+later[,]?\s+|\s+subsequently\s+|\s+a few (?:days|weeks|months) later\s+|\s+two weeks later\s+|\s+the next day\s+|\s+next day\s+|\s+anyway[,]?\s+|\s+so again\s+|\s+at this point\s+|\s+lo and behold[,]?\s+|\s+rang the dealer\s+/i
 
 /** Sentence openers that carry no meaning in a timeline label. */
 const LEADING_FILLER =
@@ -185,16 +201,18 @@ export function tidySentence(input: string, max = 220): string {
 
 /** Split a long narrative into story beats (sentences / temporal clauses). */
 export function splitNarrativeBeats(text: string): string[] {
-  const normalized = text.replace(/\s+/g, ' ').trim()
+  const normalized = text
+    .replace(/\r\n/g, '\n')
+    .replace(/\n\s*\n+/g, ' ¶ ')
+    .replace(/\s+/g, ' ')
+    .trim()
   if (!normalized) return []
 
   const multiSentence = /[.!?].+[.!?]/.test(normalized)
   if (normalized.length < 100 && !multiSentence) return [normalized]
 
   const parts = normalized
-    .split(
-      /(?<=[.!?])\s+(?=[A-Z"'(])|[;]\s+|\s+[,]?\s*and then\s+|\s+then\s+|\s+after that\s+|\s+later[,]?\s+|\s+subsequently\s+|\s+a few (?:days|weeks|months) later\s+|\s+two weeks later\s+|\s+the next day\s+|\s+next day\s+/i,
-    )
+    .split(BEAT_SPLIT_RE)
     .map((s) => s.trim().replace(/^[,.\s]+|[,.\s]+$/g, ''))
     .filter((s) => s.length >= 16)
 
@@ -202,22 +220,43 @@ export function splitNarrativeBeats(text: string): string[] {
   return [normalized]
 }
 
+/** Forum-style openers and closing questions are not timeline events. */
+function isNoiseBeat(beat: string): boolean {
+  const trimmed = beat.trim()
+  const lower = trimmed.toLowerCase()
+  if (
+    /^(?:advice needed|i'?ll try to keep|would really appreciate|thanks\.?$)/i.test(trimmed) ||
+    /^(?:has anyone been|do they have any legal grounds)/i.test(trimmed)
+  ) {
+    return true
+  }
+  if (/\?$/.test(trimmed) && /(?:has anyone|do they have|legal grounds|advice on this)/i.test(lower)) {
+    return true
+  }
+  if (/similar position|paint the full picture/i.test(lower) && trimmed.length < 140) return true
+  return false
+}
+
 function labelBeat(beat: string): string {
+  const summarized = summariseToLabel(beat)
+  if (beat.length >= DETAILED_BEAT_MIN && summarized.length >= LABEL_MIN) return summarized
   for (const { re, label } of EVENT_PATTERNS) {
     if (re.test(beat)) return label
   }
-  return summariseToLabel(beat)
+  return summarized
 }
 
 function isDuplicate(existing: TimelineEvent[], candidate: ExtractedEvent): boolean {
-  const label = candidate.label.toLowerCase()
-  const span = (candidate.rawSpan || '').slice(0, 36).toLowerCase()
+  const span = (candidate.rawSpan || '').toLowerCase().trim()
+  if (!span) {
+    return existing.some((e) => e.label.toLowerCase() === candidate.label.toLowerCase())
+  }
   return existing.some((e) => {
-    if (e.label.toLowerCase() === label) return true
-    const exSpan = (e.rawSpan || e.label || '').slice(0, 36).toLowerCase()
-    if (span && exSpan && span === exSpan) return true
-    if (span.length > 20 && exSpan.includes(span.slice(0, 20))) return true
-    if (exSpan.length > 20 && span.includes(exSpan.slice(0, 20))) return true
+    const exSpan = (e.rawSpan || '').toLowerCase().trim()
+    if (!exSpan) return false
+    if (span.slice(0, 44) === exSpan.slice(0, 44)) return true
+    if (span.length > 28 && exSpan.includes(span.slice(0, 28))) return true
+    if (exSpan.length > 28 && span.includes(exSpan.slice(0, 28))) return true
     return false
   })
 }
@@ -226,14 +265,11 @@ function isDuplicate(existing: TimelineEvent[], candidate: ExtractedEvent): bool
 export function extractNarrativeEvents(text: string): ExtractedEvent[] {
   const beats = splitNarrativeBeats(text)
   const results: ExtractedEvent[] = []
-  const seenLabels = new Set<string>()
 
   for (const beat of beats) {
+    if (isNoiseBeat(beat)) continue
     const label = labelBeat(beat)
     if (!label) continue
-    const key = label.toLowerCase()
-    if (seenLabels.has(key)) continue
-    seenLabels.add(key)
     results.push({
       label,
       rawSpan: beat,

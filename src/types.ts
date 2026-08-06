@@ -60,6 +60,12 @@ export interface SessionState {
   softFlags: string[]
   safetyRisk: boolean
   answeredPromptIds: string[]
+  /** Brief Agent: short understanding of the live dispute */
+  briefUnderstanding?: string
+  /** Brief Agent: client's question in their words */
+  clientQuestion?: string
+  /** Brief Agent topic id (e.g. housing-access, consumer-car) */
+  topicId?: string
 }
 
 export interface ServiceCard {

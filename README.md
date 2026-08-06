@@ -13,14 +13,33 @@ npm run dev
 
 Open http://127.0.0.1:5173/
 
-## OpenRouter (LLM backup)
+## OpenRouter (LLM orchestrator)
 
-Heuristics still choose the **causation gap**. OpenRouter only **rewrites** the question to be more powerful and grounded.
+With `OPENROUTER_API_KEY` set, intake uses OpenRouter to:
+
+1. **Compile the timeline** from long pastes (ordered events, parties, documents)
+2. **Retrieve** from the Dworkin-style coherence wiki + legal_shaman Areas/Reference/Getting Help + CRA spine
+3. **Ask one knowledge-grounded follow-up** (not a redundant “walk through what happened”)
+
+Heuristics still run as a fast baseline and as **fallback** when the key is missing or the model fails.
 
 1. Copy `.env.example` → `.env`
 2. Set `OPENROUTER_API_KEY` from https://openrouter.ai/keys
 3. Optional: `OPENROUTER_MODEL` (default `openai/gpt-4o-mini`)
-4. Restart `npm run dev`
+4. Optional knowledge paths:
+   - `LEGAL_SHAMAN_ROOT` (default `/home/pravda/Projects/legal_shaman`)
+   - `LEGAL_SHAMAN_WIKI_INDEX` (default Signpost `wiki-index.json`)
+5. Restart `npm run dev`
+
+Header shows `· OpenRouter`, or `· compiling timeline…` / `· grounding…` while orchestrating.
+
+Smoke (needs key): `node scripts/eval-orchestrate.mjs`
+
+The key stays **server-side** via Vite middleware (`/api/llm/orchestrate`, `/api/llm/question`).
+
+## OpenRouter (legacy question rewrite)
+
+Heuristics may still choose a **causation gap**; OpenRouter can also **rewrite** that question when orchestrate is not used (short gap answers).
 
 The key stays **server-side** via Vite middleware (`/api/llm/question`).  
 If the key is missing or the model fails validation, the template question is kept.

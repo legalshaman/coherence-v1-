@@ -170,10 +170,37 @@ export function proposeLegalFrames(session: SessionState, limit = 3): LegalFrame
       add('fam-general', 'Family law triage', 'Matter typed as family; frame will refine with more detail.', 60)
     }
   } else if (
-    matter === 'consumer' ||
-    /refund|faulty|trader|warranty|guarantee|garage|washing machine|refuse to fix|\bcar\b|\bvehicle\b|dealer|fault codes?|\bbattery\b/.test(
+    matter === 'crime' ||
+    /driving ban|disqualif|banned from driving|motoring|highway code|in charge of (?:the )?vehicle|in control of (?:the )?vehicle|sentenc|magistrates|arrest|criminal|offence/.test(
       t,
     )
+  ) {
+    if (/driving ban|disqualif|banned from driving|in charge of|in control of|tyre|inflate|engine on|driveway/.test(t)) {
+      add(
+        'crime-motoring',
+        'Driving ban / in charge of a vehicle',
+        'Disqualification or “in charge” of a vehicle while banned is the live issue.',
+        92,
+      )
+    }
+    if (/sentenc|magistrates|guilty|plea|conviction/.test(t)) {
+      add('crime-sentence', 'Sentencing / court outcome', 'Court sentence or guidelines may be relevant.', 78)
+    }
+    if (/arrest|charg(?:ed|e)|accused|police interview|bail/.test(t)) {
+      add('crime-accused', 'Accused / police investigation', 'Client may be under investigation or charged.', 80)
+    }
+    if (/victim|witness|assault|theft/.test(t)) {
+      add('crime-victim', 'Victim / witness support', 'Victim or witness pathways may apply.', 72)
+    }
+    if (frames.length === 0) {
+      add('crime-general', 'Crime / police triage', 'Matter typed as crime; frame will refine with more detail.', 60)
+    }
+  } else if (
+    matter === 'consumer' ||
+    (/refund|faulty|trader|warranty|guarantee|garage|washing machine|refuse to fix|dealer|fault codes?|\bbattery\b|broke down|not as described|bought.*\b(car|vehicle)\b/.test(
+      t,
+    ) &&
+      !/driving ban|disqualif|banned from driving|in charge of|in control of/.test(t))
   ) {
     if (/refund|cancel|return|chargeback/.test(t)) {
       add('cons-refund', 'Refund / cancellation', 'Client wants money back or to cancel a contract.', 84)

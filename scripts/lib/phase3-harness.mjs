@@ -4,7 +4,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { matchWiki } from './phase2-harness.mjs'
+import { matchWiki, proposeFrameIds, domainForFrames, loadWikiForDomain } from './phase2-harness.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 export const ROOT = path.resolve(__dirname, '../..')
@@ -291,6 +291,106 @@ export function runWithWiki(wiki, opener, extras = {}) {
   const without = maximiseLocalCoherence(session, frames, [], 3)
   const withWiki = maximiseLocalCoherence(session, frames, candidates, 3)
   return { session, frames, candidates, without, withWiki }
+}
+
+/**
+ * Multi-domain mirror of src/lib/services.ts retrieveWithCoherence:
+ * propose frames → probe wiki → maximiseLocalCoherence → re-retrieve from ranked frames.
+ */
+export function retrieveWithCoherence(session, limit = 8) {
+  const text = sessionText(session)
+  const frameIds = proposeFrameIds(text, session.mode || 'dispute').slice(0, 6)
+  const frames = frameIds.map((id) => ({
+    id,
+    label: FRAME_LABELS[id] || id,
+    why: `Proposed for ${id}`,
+    score: FRAME_SCORES[id] || 65,
+  }))
+
+  const domains = [...new Set(frameIds.map((id) => domainForFrames(id)).filter(Boolean))]
+  if (domains.length === 0 && session.matterType && session.matterType !== 'unknown') {
+    const fallback = {
+      consumer: 'consumer',
+      immigration: 'immigration',
+      housing: 'housing',
+      employment: 'employment',
+      debt: 'debt',
+      family: 'family',
+      crime: 'crime',
+    }[session.matterType]
+    if (fallback) domains.push(fallback)
+  }
+
+  const jurisdiction =
+    session.jurisdiction && session.jurisdiction !== 'Unknown'
+      ? session.jurisdiction
+      : 'EnglandWales'
+
+  const probeAll = []
+  for (const domainId of domains) {
+    const wiki = loadWikiForDomain(domainId)
+    const ids = frameIds.length ? frameIds : [`${domainId.slice(0, 4)}-general`]
+    for (const hit of matchWiki(wiki, text, ids, jurisdiction, limit)) {
+      probeAll.push({ ...hit, domainId })
+    }
+  }
+  probeAll.sort((a, b) => (b.score || 0) - (a.score || 0))
+
+  const candidates = probeAll.slice(0, Math.max(limit, 8)).map((h) => ({
+    id: h.id,
+    title: h.title,
+    frameIds: h.frameIds || [],
+    jurisdiction: h.jurisdiction,
+    contradictions: h.contradictions || [],
+    kind: h.kind,
+    score: h.score,
+  }))
+
+  const usableFrames =
+    frames.length > 0
+      ? frames
+      : domains.map((d) => ({
+          id: `${d === 'immigration' ? 'imm' : d.slice(0, 4)}-general`,
+          label: d,
+          why: 'Domain fallback',
+          score: 55,
+        }))
+
+  const pass = maximiseLocalCoherence(session, usableFrames, candidates, 3)
+  const rankedIds = (pass.frames || []).map((f) => f.id)
+  const searchIds = rankedIds.length ? rankedIds : frameIds
+
+  const hits = []
+  const seen = new Set()
+  for (const domainId of domains) {
+    const wiki = loadWikiForDomain(domainId)
+    for (const hit of matchWiki(wiki, text, searchIds, jurisdiction, limit)) {
+      if (seen.has(hit.id)) continue
+      seen.add(hit.id)
+      hits.push({
+        id: hit.id,
+        title: hit.title,
+        snippet: hit.snippet || hit.title,
+        url: hit.primaryUrl || '',
+        authority: hit.authority || 'secondary',
+        dworkinKind: null,
+        layer: 'coherence-wiki',
+        frameIds: hit.frameIds || [],
+        kind: hit.kind,
+        score: (hit.score || 0) + 20,
+        domainId,
+      })
+      if (hits.length >= limit) break
+    }
+    if (hits.length >= limit) break
+  }
+
+  return {
+    frames: pass.frames || [],
+    hits,
+    clarifiers: pass.clarifierSuggestions || [],
+    probeCount: candidates.length,
+  }
 }
 
 export function fileContains(rel, patterns) {

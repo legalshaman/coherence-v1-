@@ -1,7 +1,11 @@
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import pg from 'pg'
+
+const __viteDir = path.dirname(fileURLToPath(import.meta.url))
 
 function readBody(req: IncomingMessage): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -18,6 +22,14 @@ function openRouterPlugin(mode: string): Plugin {
   const model = env.OPENROUTER_MODEL || 'openai/gpt-4o-mini'
   const siteUrl = env.OPENROUTER_SITE_URL || 'http://localhost:5173'
   const siteName = env.OPENROUTER_SITE_NAME || 'Legal Shaman Coherence Intake'
+
+  // Propagate knowledge paths for orchestrate retrieve
+  if (env.LEGAL_SHAMAN_ROOT) process.env.LEGAL_SHAMAN_ROOT = env.LEGAL_SHAMAN_ROOT
+  if (env.LEGAL_SHAMAN_WIKI_INDEX) process.env.LEGAL_SHAMAN_WIKI_INDEX = env.LEGAL_SHAMAN_WIKI_INDEX
+  if (apiKey) process.env.OPENROUTER_API_KEY = apiKey
+  if (model) process.env.OPENROUTER_MODEL = model
+  if (siteUrl) process.env.OPENROUTER_SITE_URL = siteUrl
+  if (siteName) process.env.OPENROUTER_SITE_NAME = siteName
 
   async function handleQuestion(req: IncomingMessage, res: ServerResponse) {
     res.setHeader('Content-Type', 'application/json')
@@ -96,6 +108,171 @@ function openRouterPlugin(mode: string): Plugin {
     }
   }
 
+  async function handleMaster(req: IncomingMessage, res: ServerResponse) {
+    res.setHeader('Content-Type', 'application/json')
+
+    if (req.method === 'GET') {
+      res.statusCode = 200
+      res.end(JSON.stringify({ configured: Boolean(apiKey), model, endpoint: 'master' }))
+      return
+    }
+
+    if (req.method !== 'POST') {
+      res.statusCode = 405
+      res.end(JSON.stringify({ error: 'Method not allowed' }))
+      return
+    }
+
+    try {
+      const raw = await readBody(req)
+      const body = JSON.parse(raw) as {
+        session?: Record<string, unknown>
+        latestText?: string
+        heuristicPrompt?: { id?: string; text?: string; reason?: string }
+        frameIds?: string[]
+        mode?: 'intake' | 'answer'
+      }
+
+      const { masterOrchestrate } = await import(
+        path.join(__viteDir, 'scripts/lib/master-orchestrate.mjs')
+      )
+
+      const result = await masterOrchestrate({
+        session: body.session || {},
+        latestText: body.latestText || '',
+        heuristicPrompt: body.heuristicPrompt || null,
+        frameIds: body.frameIds || [],
+        mode: body.mode || 'intake',
+        maxAnswerRetries: body.mode === 'answer' ? 2 : 1,
+      })
+
+      res.statusCode = 200
+      res.end(JSON.stringify(result))
+    } catch (err) {
+      res.statusCode = 500
+      res.end(
+        JSON.stringify({
+          error: err instanceof Error ? err.message : 'Master orchestrate error',
+          fallback: true,
+        }),
+      )
+    }
+  }
+
+  async function handleBrief(req: IncomingMessage, res: ServerResponse) {
+    res.setHeader('Content-Type', 'application/json')
+
+    if (req.method === 'GET') {
+      res.statusCode = 200
+      res.end(JSON.stringify({ configured: Boolean(apiKey), model, endpoint: 'brief' }))
+      return
+    }
+
+    if (req.method !== 'POST') {
+      res.statusCode = 405
+      res.end(JSON.stringify({ error: 'Method not allowed' }))
+      return
+    }
+
+    try {
+      const raw = await readBody(req)
+      const body = JSON.parse(raw) as {
+        session?: Record<string, unknown>
+        latestText?: string
+      }
+
+      const { understandBriefWithLlm, understandBriefHeuristic } = await import(
+        path.join(__viteDir, 'scripts/lib/brief-agent.mjs')
+      )
+
+      const latestText = body.latestText || ''
+      const session = body.session || {}
+      const result = apiKey
+        ? await understandBriefWithLlm(latestText, session)
+        : understandBriefHeuristic(latestText, session)
+
+      res.statusCode = 200
+      res.end(JSON.stringify(result))
+    } catch (err) {
+      res.statusCode = 500
+      res.end(
+        JSON.stringify({
+          error: err instanceof Error ? err.message : 'Brief agent error',
+          fallback: true,
+        }),
+      )
+    }
+  }
+
+  async function handleOrchestrate(req: IncomingMessage, res: ServerResponse) {
+    res.setHeader('Content-Type', 'application/json')
+
+    if (req.method === 'GET') {
+      res.statusCode = 200
+      res.end(JSON.stringify({ configured: Boolean(apiKey), model, endpoint: 'orchestrate' }))
+      return
+    }
+
+    if (req.method !== 'POST') {
+      res.statusCode = 405
+      res.end(JSON.stringify({ error: 'Method not allowed' }))
+      return
+    }
+
+    if (!apiKey) {
+      res.statusCode = 503
+      res.end(JSON.stringify({ error: 'OPENROUTER_API_KEY not set', fallback: true }))
+      return
+    }
+
+    try {
+      const raw = await readBody(req)
+      const body = JSON.parse(raw) as {
+        session?: Record<string, unknown>
+        latestText?: string
+        clarifiers?: { id: string; text: string; reason: string }[]
+        heuristicPrompt?: { id?: string; text?: string; reason?: string }
+        frameIds?: string[]
+      }
+
+      const { orchestrateIntake } = await import(
+        path.join(__viteDir, 'scripts/lib/llm-orchestrate.mjs')
+      )
+
+      const result = await orchestrateIntake({
+        session: body.session || {},
+        latestText: body.latestText || '',
+        clarifiers: body.clarifiers || [],
+        heuristicPrompt: body.heuristicPrompt || null,
+        frameIds: body.frameIds || [],
+      })
+
+      if (!result) {
+        res.statusCode = 502
+        res.end(JSON.stringify({ error: 'Orchestrate failed', fallback: true }))
+        return
+      }
+
+      res.statusCode = 200
+      res.end(
+        JSON.stringify({
+          timeline: result.timeline,
+          snippets: result.snippets,
+          prompt: result.prompt,
+          model: result.model || model,
+        }),
+      )
+    } catch (err) {
+      res.statusCode = 500
+      res.end(
+        JSON.stringify({
+          error: err instanceof Error ? err.message : 'Orchestrate error',
+          fallback: true,
+        }),
+      )
+    }
+  }
+
   return {
     name: 'openrouter-api',
     configureServer(server) {
@@ -111,6 +288,15 @@ function openRouterPlugin(mode: string): Plugin {
         res.statusCode = 405
         res.end('Method not allowed')
       })
+      server.middlewares.use('/api/llm/orchestrate', (req, res) => {
+        void handleOrchestrate(req, res)
+      })
+      server.middlewares.use('/api/llm/brief', (req, res) => {
+        void handleBrief(req, res)
+      })
+      server.middlewares.use('/api/llm/master', (req, res) => {
+        void handleMaster(req, res)
+      })
     },
     configurePreviewServer(server) {
       server.middlewares.use('/api/llm/question', (req, res) => {
@@ -124,6 +310,15 @@ function openRouterPlugin(mode: string): Plugin {
         }
         res.statusCode = 405
         res.end('Method not allowed')
+      })
+      server.middlewares.use('/api/llm/orchestrate', (req, res) => {
+        void handleOrchestrate(req, res)
+      })
+      server.middlewares.use('/api/llm/brief', (req, res) => {
+        void handleBrief(req, res)
+      })
+      server.middlewares.use('/api/llm/master', (req, res) => {
+        void handleMaster(req, res)
       })
     },
   }
@@ -530,7 +725,10 @@ function sraSearchPlugin(mode: string): Plugin {
             COALESCE(website, '') AS website,
             COALESCE(sra_profile_url, '') AS profile_url,
             COALESCE(work_area::text, '') AS work_area,
-            jsonb_array_length(COALESCE(work_area, '[]'::jsonb)) AS work_area_count,
+            CASE
+              WHEN jsonb_typeof(work_area) = 'array' THEN jsonb_array_length(work_area)
+              ELSE 0
+            END AS work_area_count,
             (
               CASE WHEN $1::boolean AND work_area::text ILIKE '%Immigration%' THEN 24 ELSE 0 END
               + CASE WHEN $6::boolean AND work_area::text ILIKE '%Consumer%' THEN 28 ELSE 0 END
@@ -544,6 +742,8 @@ function sraSearchPlugin(mode: string): Plugin {
               + CASE WHEN $7::boolean AND (
                 work_area::text ILIKE '%Housing%' OR work_area::text ILIKE '%Landlord%'
                 OR work_area::text ILIKE '%Tenant%'
+                OR work_area::text ILIKE '%Property - Residential%'
+                OR work_area::text ILIKE '%Property%'
               ) THEN 24 ELSE 0 END
               + CASE WHEN $8::boolean AND work_area::text ILIKE '%Employment%' THEN 24 ELSE 0 END
               + CASE WHEN $2::boolean AND postcode ~* '^(E|EC|N|NW|SE|SW|W|WC)[0-9]' THEN 12 ELSE 0 END
@@ -564,6 +764,8 @@ function sraSearchPlugin(mode: string): Plugin {
               work_area::text ILIKE '%Housing%'
               OR work_area::text ILIKE '%Landlord%'
               OR work_area::text ILIKE '%Tenant%'
+              OR work_area::text ILIKE '%Property - Residential%'
+              OR work_area::text ILIKE '%Property%'
             ))
             OR ($8::boolean AND work_area::text ILIKE '%Employment%')
             OR ($3::text <> '' AND city ILIKE '%' || $3 || '%')
