@@ -39,11 +39,22 @@ export default {
       preferIds: [],
     },
     {
+      id: 'shared-accommodation',
+      frameIds: ['hous-shared'],
+      title: 'Shared accommodation / flatmate',
+      summary:
+        'Flatmates, lodgers, excluded occupiers, joint tenancies, and household disputes in shared housing.',
+      match:
+        /flatmate|housemate|lodger|subtenant|excluded.?occupier|share[d]?.?accommodation|joint.?tenancy|notice.?to.?quit|licence.?to.?occupy/,
+      preferIds: [],
+    },
+    {
       id: 'deposit-rent',
       frameIds: ['hous-deposit'],
       title: 'Deposit / rent money',
       summary: 'Tenancy deposits, rent arrears, and related money issues.',
-      match: /tenancy.?deposit|deposit.?protection|holding.?deposit|rent.?arrears|\brents?\b|deposit.?back|deposit.?rules/,
+      match:
+        /tenancy.?deposit|deposit.?protection|holding.?deposit|rent.?arrears|deposit.?back|deposit.?rules|unpaid.?rent/,
       preferIds: [],
     },
     {

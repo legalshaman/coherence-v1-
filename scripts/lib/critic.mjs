@@ -49,7 +49,7 @@ const DIRECTORY_AS_LAW = /Directory\/Firms|wiki\/Directory.*(?:CRA|primary|legis
  * Criticise classify / brief output.
  * @returns {CritiqueResult}
  */
-export function critiqueClassify({ latestText, matterType, topicId }) {
+export function critiqueClassify({ latestText, matterType, topicId, taxonomySlug }) {
   const errors = []
   const text = String(latestText || '')
 
@@ -84,6 +84,23 @@ export function critiqueClassify({ latestText, matterType, topicId }) {
     errors.push('classify: used-car purchase should not be housing')
   }
 
+  if (
+    /\bpcns?\b/i.test(text) &&
+    /\b(council|hounslow|london tribunal|permit|restricted (road|hours))\b/i.test(text)
+  ) {
+    if (matterType === 'employment' || taxonomySlug === 'employment') {
+      errors.push('classify: council PCN / permit-road appeal must not be employment')
+    }
+  }
+
+  if (
+    (/\b(works?\s+van|garage)\b/i.test(text) &&
+      /\b(repair|charged|expansion tank|faulty|workmanship)\b/i.test(text)) &&
+    matterType === 'employment'
+  ) {
+    errors.push('classify: garage / works-van repair must not be employment')
+  }
+
   const ok = errors.length === 0
   return {
     ok,
@@ -105,14 +122,16 @@ export function critiqueAnswer({ latestText, topicId, matterType, answerPackage,
   const overview = String(answerPackage?.answerOverview || '')
   const text = String(latestText || '')
   const topic = topicId || ''
+  const isVaultSynth = packId === 'vault-synthesized' || answerPackage?.origin === 'retrieve-llm'
 
   const forbidden = (contracts.forbiddenPackForTopic || {})[topic] || []
   if (packId && forbidden.includes(packId)) {
     errors.push(`answer: pack ${packId} forbidden for topic ${topic}`)
   }
 
+  // Vault synthesis replaces fixed topic packs — skip expected-pack gate
   const expected = (contracts.topicPackMap || {})[topic]
-  if (expected && packId && packId !== expected) {
+  if (!isVaultSynth && expected && packId && packId !== expected) {
     errors.push(`answer: expected pack ${expected} for topic ${topic}, got ${packId}`)
   }
 
@@ -126,6 +145,17 @@ export function critiqueAnswer({ latestText, topicId, matterType, answerPackage,
 
   if (topic === 'consumer-car' && packId === 'neighbour-driveway-access') {
     errors.push('answer: housing pack on consumer-car brief')
+  }
+
+  if (
+    /\bestate agent\b/i.test(text) &&
+    /\b(flat|property|demolition|misrepresent|surveyor)\b/i.test(text) &&
+    (CRA_CAR_OVERVIEW.test(overview) ||
+      /consumer contracts.*regulations|used car bought from a trader|buying or repairing a car/i.test(
+        overview,
+      ))
+  ) {
+    errors.push('answer: used-car / online-consumer overview on estate-agent property brief')
   }
 
   if (SUCCESS_PREDICT.test(overview)) {
@@ -236,11 +266,13 @@ export function critiqueRetrieve({ topicId, snippets = [] }) {
 /**
  * Criticise HelpMatch — free help must come before solicitors; Directory never as law.
  */
-export function critiqueHelpMatch({ helpMatch, topicId }) {
+export function critiqueHelpMatch({ helpMatch, topicId, taxonomySlug = null }) {
   const errors = []
   const free = helpMatch?.freeHelp || []
   const solicitors = helpMatch?.solicitors || []
   const ranked = helpMatch?.ranked || []
+  const slug = taxonomySlug || helpMatch?.taxonomySlug || null
+  const pcn = slug === 'parking_pcn' || topicId === 'consumer-parking'
 
   if (free.length === 0) {
     errors.push('helpMatch: free help list empty')
@@ -276,6 +308,31 @@ export function critiqueHelpMatch({ helpMatch, topicId }) {
   if (topicId === 'housing-access') {
     const hasHousingHelp = free.some((f) => /housing|planning|citizens advice/i.test(f.title + f.url))
     if (!hasHousingHelp) errors.push('helpMatch: housing-access missing housing free help')
+  }
+
+  if (slug && helpMatch?.taxonomySlug && helpMatch.taxonomySlug !== slug) {
+    errors.push(
+      `helpMatch: taxonomy drift — overview ${slug} vs match ${helpMatch.taxonomySlug}`,
+    )
+  }
+
+  if (pcn) {
+    if (helpMatch?.matterType === 'employment' || helpMatch?.topicId === 'employment-rights') {
+      errors.push('helpMatch: PCN issue must not match as employment — deliver PCN or RTA firms')
+    }
+    const hasPcnHelp = free.some((f) =>
+      /parking|pcn|tribunal|citizens advice/i.test(`${f.title || ''} ${f.url || ''}`),
+    )
+    if (!hasPcnHelp) errors.push('helpMatch: parking_pcn missing PCN free help')
+    if (solicitors.length > 0) {
+      const employmentOnly = solicitors.filter((s) => {
+        const hay = `${s.title || ''} ${s.blurb || ''}`
+        return /employment/i.test(hay) && !/motoring|rta|parking|pcn|crime|consumer/i.test(hay)
+      })
+      if (employmentOnly.length === solicitors.length) {
+        errors.push('helpMatch: PCN/RTA issue returned employment-only solicitor cards')
+      }
+    }
   }
 
   const ok = errors.length === 0

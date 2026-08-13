@@ -288,7 +288,13 @@ Return JSON only:
   )
 
   try {
-    const content = await chatJson({ system, user, temperature: 0.2 })
+    const content = await chatJson({
+      system,
+      user,
+      temperature: 0.2,
+      purpose: 'legacy_brief',
+      caller: 'brief-agent',
+    })
     const data = parseJsonContent(content)
     if (!data || !Array.isArray(data.events) || data.events.length === 0) {
       return { ...heuristic, source: 'heuristic-fallback' }

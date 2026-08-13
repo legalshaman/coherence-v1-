@@ -7,7 +7,11 @@ import { retrieveKnowledge } from './knowledge-retrieve.mjs'
 import { retrieveWithCoherence } from './phase3-harness.mjs'
 import { askWithKnowledge } from './llm-orchestrate.mjs'
 import { runAnswerAgent, runCiteAgent } from './answer-agent.mjs'
-import { runHelpMatchAgent } from './help-match-agent.mjs'
+import { runHelpMatchAgent, classifyFromMatterFrame } from './help-match-agent.mjs'
+import { runTaxonomyAgent } from './taxonomy-resolve.mjs'
+import { runMatterResolutionAgent } from './matter-resolution-agent.mjs'
+
+export { runTaxonomyAgent, runMatterResolutionAgent }
 
 /**
  * BriefAgent — LLM + heuristics.
@@ -39,29 +43,52 @@ export async function runBriefAgent({ latestText, session = {}, critique = null 
 }
 
 /**
- * ClassifyAgent — derived from brief (explicit for critic).
+ * ClassifyAgent — TaxonomyAgent first, then battle-tested hard overrides.
  */
-export function runClassifyAgent({ brief, latestText, critique }) {
-  let matterType = brief?.matterType || 'unknown'
-  let topicId = brief?.topicId || 'general'
+export function runClassifyAgent({ brief, latestText, critique, taxonomy = null }) {
+  let matterType = taxonomy?.matterType || brief?.matterType || 'unknown'
+  let topicId = taxonomy?.topicId || brief?.topicId || 'general'
+  let taxonomySlug = taxonomy?.taxonomySlug || null
   const text = String(latestText || '')
+  const isPcn =
+    taxonomySlug === 'parking_pcn' ||
+    /\bpcns?\b/i.test(text) ||
+    /\bpenalty charge/i.test(text) ||
+    (/\b(parking ticket|parking fine)\b/i.test(text) &&
+      /\b(council|appeal|permit|london tribunal)\b/i.test(text))
 
   // Motoring ban before housing (stories often mention driveway for tyre inflation)
   if (/driving ban|disqualif|banned from driving|in charge of (?:a |the )?vehicle/i.test(text)) {
     matterType = 'crime'
     topicId = 'crime-motoring'
   } else if (
-    /neighbour|neighbor|car\s*port|carport|blocking access|easement|right of way/i.test(text) ||
-    (/driveway/i.test(text) && /neighbour|neighbor|planning permission|car\s*port/i.test(text))
+    !isPcn &&
+    (/neighbour|neighbor|car\s*port|carport|blocking access|easement|right of way/i.test(text) ||
+      (/driveway/i.test(text) && /neighbour|neighbor|planning permission|car\s*port/i.test(text)))
   ) {
     matterType = 'housing'
     topicId = 'housing-access'
   } else if (
+    !isPcn &&
     /used car|dealer|fault codes?|reject(?:ing)? (?:the )?car/i.test(text) &&
     !/car\s*port|carport|neighbour/i.test(text)
   ) {
     matterType = 'consumer'
     topicId = 'consumer-car'
+    if (!taxonomySlug || taxonomySlug === 'employment') taxonomySlug = 'consumer_vehicle_repair'
+  } else if (isPcn) {
+    matterType = 'consumer'
+    topicId = 'consumer-parking'
+    taxonomySlug = 'parking_pcn'
+  } else if (
+    /\bestate agent\b/i.test(text) &&
+    /\b(flat|house|property|building|demolition|cladding|surveyor|conveyanc|misrepresent|cash only)\b/i.test(
+      text,
+    )
+  ) {
+    matterType = 'conveyancing'
+    topicId = 'conveyancing-purchase'
+    taxonomySlug = 'conveyancing'
   }
 
   if (critique && /must not be consumer/i.test(critique)) {
@@ -80,7 +107,13 @@ export function runClassifyAgent({ brief, latestText, critique }) {
     matterType,
     topicId,
     frameHints: brief?.frameHints || [],
-    matterConfidence: brief?.matterConfidence ?? 0.7,
+    matterConfidence:
+      taxonomy?.confidence === 'high' ? 0.9 : taxonomy?.confidence === 'medium' ? 0.75 : brief?.matterConfidence ?? 0.7,
+    taxonomySlug,
+    taxonomyConfidence: taxonomy?.confidence || null,
+    taxonomyReason: taxonomy?.reason || null,
+    taxonomyCandidates: taxonomy?.candidates || [],
+    searchBoostTerms: taxonomy?.searchBoostTerms || [],
   }
 }
 
@@ -100,12 +133,13 @@ export function runTimelineAgent({ brief, latestText }) {
 /**
  * RetrieveAgent — knowledge stack with topic-aware query.
  */
-export function runRetrieveAgent({ latestText, brief, classify, frameIds = [] }) {
+export function runRetrieveAgent({ latestText, brief, classify, frameIds = [], matterFrame = null }) {
   const topicId = classify?.topicId || brief?.topicId
   const matterType = classify?.matterType || brief?.matterType || 'unknown'
   const query = [
-    brief?.understanding,
+    ...(matterFrame?.concepts || classify?.searchBoostTerms || []).slice(0, 6),
     brief?.clientQuestion,
+    brief?.understanding,
     brief?.whatHappened,
     latestText,
   ]
@@ -147,7 +181,10 @@ export function runRetrieveAgent({ latestText, brief, classify, frameIds = [] })
     query: safeQuery,
     matterType,
     frameIds: rankedFrameIds,
-    limit: 8,
+    limit: 12,
+    preferLegalShaman: true,
+    taxonomySlug:
+      matterFrame?.primaryIssues?.[0]?.slug || classify?.taxonomySlug || null,
   })
 
   // Filter CRA primary-law noise for housing-access
@@ -161,9 +198,13 @@ export function runRetrieveAgent({ latestText, brief, classify, frameIds = [] })
     )
   }
 
+  // Answer grounding: Legal Shaman vault first. Coherence pathway pages are thin playbooks — demote them.
+  const coherenceHits = (coherence.hits || []).filter(
+    (h) => !/pathway-|deposit \/ rent|disrepair \/ conditions/i.test(`${h.id || ''} ${h.title || ''}`),
+  )
   const merged = []
   const seen = new Set()
-  for (const hit of [...(coherence.hits || []), ...snippets]) {
+  for (const hit of [...snippets, ...coherenceHits]) {
     const key = String(hit.title || hit.id || '')
       .toLowerCase()
       .slice(0, 48)
@@ -251,4 +292,4 @@ export async function runAskAgent({
   return prompt ? { agent: 'ask', ...prompt } : { agent: 'ask', text: null }
 }
 
-export { runAnswerAgent, runCiteAgent, runHelpMatchAgent }
+export { runAnswerAgent, runCiteAgent, runHelpMatchAgent, classifyFromMatterFrame }

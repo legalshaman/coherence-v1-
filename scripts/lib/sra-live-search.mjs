@@ -92,11 +92,86 @@ async function queryWithRetry(sql, params = []) {
  *   wantHousing?: boolean,
  *   wantEmployment?: boolean,
  *   wantImmigration?: boolean,
+ *   wantMotoring?: boolean,
+ *   taxonomySlug?: string,
  * }} body
  */
 export function resolveSearchFlags(body = {}) {
-  const matter = String(body.matterType || '').toLowerCase()
   const query = String(body.query || '').toLowerCase()
+  const slug = String(body.taxonomySlug || '').toLowerCase()
+  const pcn =
+    slug === 'parking_pcn' ||
+    /\bpcns?\b/.test(query) ||
+    /\bpenalty charge/.test(query) ||
+    (/\b(parking ticket|parking fine)\b/.test(query) &&
+      /\b(council|appeal|permit|tribunal)\b/.test(query))
+  if (pcn) {
+    return {
+      wantImmigration: false,
+      wantConsumer: true,
+      wantCar: false,
+      wantHousing: false,
+      wantEmployment: false,
+      wantMotoring: true,
+      matter: 'consumer',
+      query,
+      taxonomySlug: slug || 'parking_pcn',
+    }
+  }
+  if (slug === 'criminal_defence' || String(body.matterType || '').toLowerCase() === 'crime') {
+    return {
+      wantImmigration: false,
+      wantConsumer: false,
+      wantCar: false,
+      wantHousing: false,
+      wantEmployment: false,
+      wantMotoring: true,
+      matter: 'crime',
+      query,
+      taxonomySlug: slug || 'criminal_defence',
+    }
+  }
+  if (slug === 'consumer_vehicle_repair') {
+    return {
+      wantImmigration: false,
+      wantConsumer: true,
+      wantCar: true,
+      wantHousing: false,
+      wantEmployment: false,
+      wantMotoring: false,
+      matter: 'consumer',
+      query,
+      taxonomySlug: slug,
+    }
+  }
+  if (slug === 'housing' || slug === 'neighbour_dispute') {
+    return {
+      wantImmigration: false,
+      wantConsumer: false,
+      wantCar: false,
+      wantHousing: true,
+      wantEmployment: false,
+      wantMotoring: false,
+      matter: 'housing',
+      query,
+      taxonomySlug: slug,
+    }
+  }
+  if (slug === 'employment') {
+    return {
+      wantImmigration: false,
+      wantConsumer: false,
+      wantCar: false,
+      wantHousing: false,
+      wantEmployment: true,
+      wantMotoring: false,
+      matter: 'employment',
+      query,
+      taxonomySlug: slug,
+    }
+  }
+
+  const matter = String(body.matterType || '').toLowerCase()
   const wantImmigration =
     body.wantImmigration ??
     (matter === 'immigration' ||
@@ -107,7 +182,7 @@ export function resolveSearchFlags(body = {}) {
       /\bconsumer\b|refund|faulty|warranty|trader|goods|guarantee/.test(query))
   const wantCar =
     body.wantCar ??
-    /\bcar\b|vehicle|dealer|garage|mot\b|battery|fault codes?|used car|motor\b/.test(query)
+    /\b(dealer|garage|mot\b|battery|fault codes?|used car|motor ombudsman)\b/.test(query)
   const wantHousing =
     body.wantHousing ??
     (matter === 'housing' ||
@@ -117,8 +192,21 @@ export function resolveSearchFlags(body = {}) {
       ))
   const wantEmployment =
     body.wantEmployment ??
-    (matter === 'employment' || /employer|dismiss|fired|wages|tribunal|redundan/.test(query))
-  return { wantImmigration, wantConsumer, wantCar, wantHousing, wantEmployment, matter, query }
+    (matter === 'employment' ||
+      /\b(unfair dismiss|sacked|fired|redundan|acas|grievance|unpaid wages|employment tribunal)\b/.test(
+        query,
+      ))
+  return {
+    wantImmigration,
+    wantConsumer,
+    wantCar,
+    wantHousing,
+    wantEmployment,
+    wantMotoring: Boolean(body.wantMotoring),
+    matter,
+    query,
+    taxonomySlug: slug || null,
+  }
 }
 
 /**
@@ -161,12 +249,13 @@ export async function searchSraOrganisations(body = {}) {
       wantCar,
       wantHousing,
       wantEmployment,
+      wantMotoring,
     } = flags
 
     const london = /\blondon\b/i.test(hint)
     const cityNeedle = hint.replace(/[^a-zA-Z\s]/g, ' ').trim()
     const postcodeArea = hint.toUpperCase().match(/\b([A-Z]{1,2}\d{1,2}[A-Z]?)\b/)?.[1] || null
-    const minScore = wantConsumer || wantCar ? 18 : wantImmigration ? 16 : 12
+    const minScore = wantMotoring ? 16 : wantConsumer || wantCar ? 18 : wantImmigration ? 16 : 12;
 
     const sql = `
       SELECT * FROM (
@@ -185,7 +274,7 @@ export async function searchSraOrganisations(body = {}) {
           END AS work_area_count,
           (
             CASE WHEN $1::boolean AND work_area::text ILIKE '%Immigration%' THEN 24 ELSE 0 END
-            + CASE WHEN $6::boolean AND work_area::text ILIKE '%Consumer%' THEN 28 ELSE 0 END
+            + CASE WHEN $6::boolean AND NOT $11::boolean AND work_area::text ILIKE '%Consumer%' THEN 28 ELSE 0 END
             + CASE WHEN $9::boolean AND work_area::text ILIKE '%Consumer%' THEN 8 ELSE 0 END
             + CASE WHEN $6::boolean AND work_area::text ILIKE '%Litigation%' THEN 8 ELSE 0 END
             + CASE WHEN $9::boolean AND (
@@ -201,6 +290,14 @@ export async function searchSraOrganisations(body = {}) {
               OR work_area::text ILIKE '%Property%'
             ) THEN 24 ELSE 0 END
             + CASE WHEN $8::boolean AND work_area::text ILIKE '%Employment%' THEN 24 ELSE 0 END
+            + CASE WHEN $11::boolean AND (
+              work_area::text ILIKE '%Motoring%'
+              OR work_area::text ILIKE '%Crime%'
+              OR search_text ILIKE '%road traffic%'
+              OR search_text ILIKE '%parking ticket%'
+              OR search_text ILIKE '%pcn%'
+            ) THEN 32 ELSE 0 END
+            + CASE WHEN $11::boolean AND work_area::text ILIKE '%Consumer%' THEN 12 ELSE 0 END
             + CASE WHEN $2::boolean AND postcode ~* '^(E|EC|N|NW|SE|SW|W|WC)[0-9]' THEN 12 ELSE 0 END
             + CASE WHEN $2::boolean AND postcode ~* '^(BR|CR|DA|EN|HA|IG|KT|RM|SM|TW|UB|WD)[0-9]' THEN 8 ELSE 0 END
             + CASE WHEN $3::text <> '' AND city ILIKE '%' || $3 || '%' THEN 12 ELSE 0 END
@@ -208,7 +305,8 @@ export async function searchSraOrganisations(body = {}) {
             + CASE WHEN COALESCE(phone, '') <> '' THEN 2 ELSE 0 END
             + CASE WHEN authorisation_status IS NULL OR authorisation_status ILIKE '%authoris%' THEN 1 ELSE 0 END
             - CASE WHEN NOT $1::boolean AND work_area::text ILIKE '%Immigration%' THEN 14 ELSE 0 END
-            - CASE WHEN $6::boolean AND work_area::text NOT ILIKE '%Consumer%' THEN 20 ELSE 0 END
+            - CASE WHEN $6::boolean AND NOT $11::boolean AND work_area::text NOT ILIKE '%Consumer%' THEN 20 ELSE 0 END
+            - CASE WHEN $11::boolean AND work_area::text ILIKE '%Employment%' THEN 30 ELSE 0 END
             - CASE WHEN $9::boolean AND work_area::text ILIKE '%Personal Injury%' AND work_area::text NOT ILIKE '%Litigation%' THEN 14 ELSE 0 END
           )::int AS score
         FROM sra_organisations
@@ -223,6 +321,13 @@ export async function searchSraOrganisations(body = {}) {
             OR work_area::text ILIKE '%Property%'
           ))
           OR ($8::boolean AND work_area::text ILIKE '%Employment%')
+          OR ($11::boolean AND (
+            work_area::text ILIKE '%Motoring%'
+            OR work_area::text ILIKE '%Crime%'
+            OR work_area::text ILIKE '%Consumer%'
+            OR search_text ILIKE '%road traffic%'
+            OR search_text ILIKE '%parking ticket%'
+          ))
           OR ($3::text <> '' AND city ILIKE '%' || $3 || '%')
           OR ($4::text IS NOT NULL AND upper(postcode) LIKE $4 || '%')
       ) ranked
@@ -245,6 +350,7 @@ export async function searchSraOrganisations(body = {}) {
       wantEmployment,
       wantCar,
       minScore,
+      wantMotoring,
     ])
 
     let rows = result.rows
@@ -265,6 +371,40 @@ export async function searchSraOrganisations(body = {}) {
         FROM sra_organisations
         WHERE work_area::text ILIKE '%Immigration%'
         ORDER BY display_name ASC NULLS LAST
+        LIMIT $1
+      `,
+        [limit],
+      )
+      rows = fallback.rows
+    }
+
+    if (rows.length === 0 && wantMotoring) {
+      const fallback = await queryWithRetry(
+        `
+        SELECT
+          sra_id,
+          COALESCE(NULLIF(display_name, ''), NULLIF(business_name, ''), 'SRA organisation') AS name,
+          COALESCE(city, '') AS city,
+          COALESCE(postcode, '') AS postcode,
+          COALESCE(phone, '') AS phone,
+          COALESCE(website, '') AS website,
+          COALESCE(sra_profile_url, '') AS profile_url,
+          COALESCE(work_area::text, '') AS work_area,
+          (
+            CASE
+              WHEN work_area::text ILIKE '%Motoring%' THEN 28
+              WHEN work_area::text ILIKE '%Crime%' THEN 22
+              WHEN search_text ILIKE '%road traffic%' THEN 20
+              ELSE 16
+            END
+          )::int AS score
+        FROM sra_organisations
+        WHERE
+          work_area::text ILIKE '%Motoring%'
+          OR work_area::text ILIKE '%Crime%'
+          OR search_text ILIKE '%road traffic%'
+          OR search_text ILIKE '%parking ticket%'
+        ORDER BY score DESC, name ASC NULLS LAST
         LIMIT $1
       `,
         [limit],

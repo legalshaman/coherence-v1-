@@ -8,6 +8,8 @@ import { COHERENCE_ROOT } from './knowledge-fs.mjs'
 
 const DEFAULT_WIKI_INDEX =
   '/home/pravda/Projects/Legal Shaman/Signpost/web/data/wiki-index.json'
+const DEFAULT_WIKI_GUIDES =
+  '/home/pravda/Projects/Legal Shaman/Signpost/web/data/coherence/catalogues/wiki-guides.json'
 const DEFAULT_LEGAL_SHAMAN = '/home/pravda/Projects/legal_shaman'
 
 const DOMAIN_WIKIS = [
@@ -33,6 +35,78 @@ const MATTER_DOMAIN = {
 
 const DWORKIN_BOOST = { rule: 18, principle: 12, policy: 6 }
 const AUTHORITY_BOOST = { primary: 14, secondary: 8, tertiary: 3 }
+
+const SLUG_REJECT = {
+  parking_pcn:
+    /employment law|working (time|hours)|grievance|unfair dismiss|holiday pay|water supply|housing association|section 21|flatmate|car repair|vehicle insurance|highway code|intended prosecution|motoring offences|bailiff|parking in front of your house|private property and driveways/i,
+  consumer_vehicle_repair:
+    /employment law|working (time|hours)|grievance|water supply|parking ticket|penalty charge|\bpcn\b|section 21|vehicle insurance|highway code|intended prosecution|motoring offences|energy ombudsman/i,
+  housing:
+    /parking ticket|penalty charge|\bpcn\b|unfair dismiss|working time|car repair|vehicle insurance|highway code/i,
+  employment:
+    /parking ticket|penalty charge|\bpcn\b|car repair|water supply|blue badge|vehicle insurance|highway code/i,
+  neighbour_dispute: /parking ticket|unfair dismiss|car repair|working time|vehicle insurance/i,
+  conveyancing:
+    /used car|car repair|travel agent|business agent|consumer contracts.*online|cancel.*online|employment law|parking ticket/i,
+}
+
+const SLUG_NEED = {
+  parking_pcn:
+    /\bpcns?\b|penalty charge|contravention|civil enforcement|london tribunal|appealing a parking|parking tickets|when to appeal a parking|stop being chased for a parking/i,
+  consumer_vehicle_repair:
+    /car repair|repairing a car|garage|workmanship|faulty goods|ombudsman|poor service|used part|consumer rights act|\bcra\b/i,
+  housing:
+    /hous|tenant|landlord|rent|flatmate|lodger|tenancy|deposit|evict|accommodat|disrepair|mould|joint/i,
+  employment:
+    /employ|dismiss|acas|wage|grievance|redundan|workplace|holiday pay|sacked|rights at work/i,
+  neighbour_dispute:
+    /neighbour|neighbor|boundary|party wall|extension|planning|right of way|driveway|access/i,
+  conveyancing:
+    /conveyanc|property purchase|buying a (home|house|flat)|estate agent|misrepresent|demolition|cladding|service charge|surveyor|house sale|leasehold/i,
+}
+
+function normDworkinKey(value) {
+  return String(value || '')
+    .replace(/\\/g, '/')
+    .replace(/^\/+/, '')
+    .replace(/^Areas\//i, '')
+    .replace(/\.md$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase()
+}
+
+function inferDworkinKind(title, category = '', path = '') {
+  const titleLower = String(title || '').toLowerCase()
+  const blob = `${title} ${category} ${path}`.toLowerCase()
+  if (/reference\/concepts|\/concepts\//.test(blob) || /^concepts$/i.test(String(category))) {
+    return 'policy'
+  }
+  if (/\b(what is|overview|explained|topic hub|concept hub)\b/.test(titleLower)) return 'policy'
+  if (
+    /\b(fair(ness)?|reasonable adjustment|equality act|human rights|natural justice|proportional)\b/.test(
+      blob,
+    )
+  ) {
+    return 'principle'
+  }
+  if (
+    /\b(appeal|appealing|check (your |if )|how to|if you|letter |complain|rights if|problem with|stop being|when to|getting repairs|section \d+)\b/.test(
+      titleLower,
+    )
+  ) {
+    return 'rule'
+  }
+  if (
+    /^areas\//i.test(String(path)) ||
+    /consumer rights|home and housing|work and employment|driving and parking|courts and disputes/i.test(
+      String(category),
+    )
+  ) {
+    return 'rule'
+  }
+  return 'policy'
+}
 
 /** @type {{ domainPages: any[]; guides: any[]; signpost: any[]; cra: any[]; loaded: boolean }} */
 const cache = {
@@ -66,7 +140,30 @@ function tokens(text) {
 function uniqueTokens(text, limit = 40) {
   const seen = new Set()
   const out = []
+  // Drop ultra-common legal stop-tokens that cross-pollinate domains ("notice" → NIP)
+  const stop = new Set([
+    'the',
+    'and',
+    'for',
+    'with',
+    'from',
+    'that',
+    'this',
+    'have',
+    'will',
+    'your',
+    'what',
+    'when',
+    'about',
+    'into',
+    'notice', // too ambiguous alone (quit vs prosecution)
+    'claim',
+    'court',
+    'legal',
+    'advice',
+  ])
   for (const t of tokens(text)) {
+    if (stop.has(t)) continue
     if (seen.has(t)) continue
     seen.add(t)
     out.push(t)
@@ -110,19 +207,31 @@ export function ensureKnowledgeLoaded() {
     }
   }
 
-  const guides = loadJson(path.join(COHERENCE_ROOT, 'src/data/catalogues/wiki-guides.json'))
+  const guides =
+    loadJson(path.join(COHERENCE_ROOT, 'src/data/catalogues/wiki-guides.json')) ||
+    loadJson(envPath('LEGAL_SHAMAN_WIKI_GUIDES', DEFAULT_WIKI_GUIDES))
+  const kindByTitle = new Map()
+  const kindByPath = new Map()
   if (guides?.articles) {
-    cache.guides = guides.articles.map((a) => ({
-      id: a.id,
-      title: a.title,
-      snippet: a.bodyPreview || a.description || '',
-      url: a.sourceUrl || '',
-      authority: a.authority || 'secondary',
-      dworkinKind: a.dworkinKind || null,
-      keywords: a.keywords || [],
-      path: a.path || '',
-      layer: 'dworkin-guides',
-    }))
+    cache.guides = guides.articles.map((a) => {
+      const kind = a.dworkinKind || inferDworkinKind(a.title, a.topic, a.path)
+      if (a.dworkinKind) {
+        kindByTitle.set(normDworkinKey(a.title), a.dworkinKind)
+        if (a.slug) kindByTitle.set(normDworkinKey(a.slug), a.dworkinKind)
+        if (a.path) kindByPath.set(normDworkinKey(a.path), a.dworkinKind)
+      }
+      return {
+        id: a.id,
+        title: a.title,
+        snippet: a.bodyPreview || a.description || '',
+        url: a.sourceUrl || '',
+        authority: a.authority || 'secondary',
+        dworkinKind: kind,
+        keywords: a.keywords || [],
+        path: a.path || '',
+        layer: 'dworkin-guides',
+      }
+    })
   }
 
   const indexPath = envPath('LEGAL_SHAMAN_WIKI_INDEX', DEFAULT_WIKI_INDEX)
@@ -154,18 +263,32 @@ export function ensureKnowledgeLoaded() {
           ].includes(cat)
         )
       })
-      .map((p) => ({
-        id: p.id,
-        title: p.title,
-        snippet: p.summary || p.keyInformation || clip(p.content, 240),
-        url: '',
-        authority: 'secondary',
-        dworkinKind: null,
-        category: p.category,
-        path: p.relativePath || p.id,
-        layer: 'legal-shaman',
-        keywords: tokens(`${p.title} ${p.summary || ''} ${p.category || ''}`).slice(0, 20),
-      }))
+      .map((p) => {
+        const rel = p.relativePath || p.id || ''
+        const mapped =
+          kindByTitle.get(normDworkinKey(p.title)) || kindByPath.get(normDworkinKey(rel)) || null
+        return {
+          id: p.id,
+          title: p.title,
+          snippet: clip(
+            [
+              p.summary,
+              Array.isArray(p.keyInformation) ? p.keyInformation.slice(0, 6).join(' ') : p.keyInformation,
+              Array.isArray(p.practicalGuidance) ? p.practicalGuidance.slice(0, 4).join(' ') : '',
+            ]
+              .filter(Boolean)
+              .join(' · '),
+            520,
+          ),
+          url: '',
+          authority: 'secondary',
+          dworkinKind: mapped || inferDworkinKind(p.title, p.category, rel),
+          category: p.category,
+          path: rel,
+          layer: 'legal-shaman',
+          keywords: tokens(`${p.title} ${p.summary || ''} ${p.category || ''}`).slice(0, 20),
+        }
+      })
   }
 
   const legalRoot = envPath('LEGAL_SHAMAN_ROOT', DEFAULT_LEGAL_SHAMAN)
@@ -200,7 +323,18 @@ function matterBoost(item, matterType, frameIds = []) {
   const blob = `${item.title || ''} ${item.path || ''} ${item.category || ''}`.toLowerCase()
   if (matterType === 'consumer' && /consumer|faulty|refund|car|goods|cra/.test(blob)) boost += 10
   if (matterType === 'immigration' && /immigration|visa|asylum|ilr/.test(blob)) boost += 10
-  if (matterType === 'housing' && /housing|landlord|tenant|evict/.test(blob)) boost += 10
+  if (matterType === 'housing' && /housing|landlord|tenant|evict|renting|flatmate|lodger|accommodation/.test(blob))
+    boost += 18
+  if (matterType === 'housing' && /home and housing|\/renting\//i.test(blob)) boost += 22
+  // Hard negatives: "notice to quit" must not retrieve NIP / motoring insurance pages
+  if (
+    matterType === 'housing' &&
+    /motoring|highway code|vehicle insurance|intended prosecution|driving and parking|drink.?driving|speeding/.test(
+      blob,
+    )
+  ) {
+    boost -= 55
+  }
   if (matterType === 'employment' && /employment|work|dismiss|wage/.test(blob)) boost += 10
   if (
     (matterType === 'crime' || frameIds.some((f) => String(f).startsWith('crime-'))) &&
@@ -213,12 +347,36 @@ function matterBoost(item, matterType, frameIds = []) {
   if (matterType === 'crime' && /consumer rights|faulty goods|refund|credit card|insolvency|cra s\./.test(blob)) {
     boost -= 40
   }
+  // Shared-housing frame: prefer lodger / share accommodation pages
+  if (frameIds.some((f) => f === 'hous-shared')) {
+    if (/share accommodation|flatmate|housemate|lodger|excluded occupier|joint tenancy|harassment|renting with other/.test(blob)) {
+      boost += 28
+    } else if (/share|lodger|flatmate|housemate/.test(blob)) {
+      boost += 16
+    }
+    if (/deposit protection|rent arrears|disrepair|mould/.test(blob) && !/share|lodger|flatmate/.test(blob)) {
+      boost -= 12
+    }
+    // "shared ownership" / freehold are different products from flatmate disputes
+    if (/shared ownership|share of freehold|leasehold explained/.test(blob)) boost -= 30
+  }
   return boost
 }
 
-function rankPool(pool, queryTokens, matterType, frameIds, limit) {
+function slugRejects(item, taxonomySlug) {
+  if (!taxonomySlug) return false
+  if (item.layer === 'primary-law' && !/^consumer($|_)/.test(taxonomySlug)) return true
+  const blob = `${item.title || ''} ${item.snippet || ''} ${item.category || ''} ${item.path || ''}`
+  if (SLUG_REJECT[taxonomySlug]?.test(blob)) return true
+  const need = SLUG_NEED[taxonomySlug]
+  if (need && item.layer !== 'primary-law' && !need.test(String(item.title || ''))) return true
+  return false
+}
+
+function rankPool(pool, queryTokens, matterType, frameIds, limit, taxonomySlug = null) {
   const scored = []
   for (const item of pool) {
+    if (slugRejects(item, taxonomySlug)) continue
     const hay = [
       item.title,
       item.snippet,
@@ -228,7 +386,9 @@ function rankPool(pool, queryTokens, matterType, frameIds, limit) {
       ...(item.frameIds || []),
     ].join(' ')
     let score = scoreText(hay, queryTokens)
-    if (score <= 0 && !matterBoost(item, matterType, frameIds)) continue
+    if (score <= 0) {
+      if (taxonomySlug || !matterBoost(item, matterType, frameIds)) continue
+    }
     score += matterBoost(item, matterType, frameIds)
     score += DWORKIN_BOOST[item.dworkinKind] || 0
     score += AUTHORITY_BOOST[item.authority] || 0
@@ -241,12 +401,14 @@ function rankPool(pool, queryTokens, matterType, frameIds, limit) {
   scored.sort((a, b) => b.score - a.score)
   return scored.slice(0, limit).map(({ item, score }) => ({
     title: item.title,
-    snippet: clip(item.snippet || item.title, 320),
+    snippet: clip(item.snippet || item.title, 480),
     url: item.url || item.primaryUrl || '',
     authority: item.authority || 'secondary',
     dworkinKind: item.dworkinKind || null,
     layer: item.layer,
     id: item.id,
+    path: item.path || '',
+    category: item.category || '',
     score,
   }))
 }
@@ -313,49 +475,83 @@ function rawFallback(queryTokens, matterType, limit = 2) {
 
 /**
  * Retrieve authority-weighted snippets for LLM grounding.
- * @param {{ query: string; matterType?: string; frameIds?: string[]; limit?: number }} opts
+ * @param {{ query: string; matterType?: string; frameIds?: string[]; limit?: number; preferLegalShaman?: boolean; taxonomySlug?: string | null }} opts
  */
-export function retrieveKnowledge({ query, matterType = 'unknown', frameIds = [], limit = 10 } = {}) {
+export function retrieveKnowledge({
+  query,
+  matterType = 'unknown',
+  frameIds = [],
+  limit = 10,
+  preferLegalShaman = false,
+  taxonomySlug = null,
+} = {}) {
   ensureKnowledgeLoaded()
   const queryTokens = uniqueTokens(query, 48)
   if (!queryTokens.length) return []
 
-  const domainLimit = Math.max(4, Math.ceil(limit * 0.45))
-  const guideLimit = Math.max(3, Math.ceil(limit * 0.25))
-  const shamanLimit = Math.max(2, Math.ceil(limit * 0.2))
+  const domainLimit = preferLegalShaman ? Math.max(2, Math.ceil(limit * 0.2)) : Math.max(4, Math.ceil(limit * 0.45))
+  const guideLimit = preferLegalShaman ? Math.max(2, Math.ceil(limit * 0.15)) : Math.max(3, Math.ceil(limit * 0.25))
+  const shamanLimit = preferLegalShaman ? Math.max(6, Math.ceil(limit * 0.65)) : Math.max(2, Math.ceil(limit * 0.2))
   const craLimit =
     matterType === 'crime' || frameIds.some((f) => String(f).startsWith('crime-'))
       ? 0
       : matterType === 'consumer' || /\bcar\b|refund|faulty|repair|reject/.test(query.toLowerCase())
-        ? 3
-        : 1
+        ? preferLegalShaman
+          ? 2
+          : 3
+        : preferLegalShaman
+          ? 0
+          : 1
 
-  const domainHits = rankPool(cache.domainPages, queryTokens, matterType, frameIds, domainLimit)
-  const guideHits = rankPool(cache.guides, queryTokens, matterType, frameIds, guideLimit)
-  const shamanHits = rankPool(cache.signpost, queryTokens, matterType, frameIds, shamanLimit)
+  const domainHits = rankPool(
+    cache.domainPages,
+    queryTokens,
+    matterType,
+    frameIds,
+    domainLimit,
+    taxonomySlug,
+  )
+  const guideHits = rankPool(cache.guides, queryTokens, matterType, frameIds, guideLimit, taxonomySlug)
+  const shamanHits = rankPool(
+    cache.signpost,
+    queryTokens,
+    matterType,
+    frameIds,
+    shamanLimit,
+    taxonomySlug,
+  )
   const craHits =
-    craLimit > 0 ? rankPool(cache.cra, queryTokens, matterType, frameIds, craLimit) : []
+    craLimit > 0
+      ? rankPool(cache.cra, queryTokens, matterType, frameIds, craLimit, taxonomySlug)
+      : []
 
   const merged = []
   const seen = new Set()
-  for (const hit of [...domainHits, ...craHits, ...guideHits, ...shamanHits]) {
-    const key = (hit.title || hit.id || '').toLowerCase()
+  const pools = preferLegalShaman
+    ? [...shamanHits, ...guideHits, ...domainHits, ...craHits]
+    : [...domainHits, ...guideHits, ...shamanHits, ...craHits]
+  for (const hit of pools) {
+    const key = String(hit.id || hit.title || '')
+      .toLowerCase()
+      .slice(0, 64)
     if (!key || seen.has(key)) continue
     seen.add(key)
     merged.push(hit)
+    if (merged.length >= limit) break
   }
 
-  if (merged.length < 4) {
-    for (const hit of rawFallback(queryTokens, matterType, 3)) {
-      const key = (hit.title || hit.id || '').toLowerCase()
-      if (seen.has(key)) continue
+  if (merged.length < Math.min(3, limit)) {
+    for (const hit of rawFallback(queryTokens, matterType, limit - merged.length)) {
+      const key = String(hit.id || hit.title || '')
+        .toLowerCase()
+        .slice(0, 64)
+      if (!key || seen.has(key)) continue
       seen.add(key)
       merged.push(hit)
     }
   }
 
-  merged.sort((a, b) => b.score - a.score)
-  return merged.slice(0, limit)
+  return merged
 }
 
 export function knowledgeStats() {

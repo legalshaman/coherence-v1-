@@ -32,6 +32,15 @@ const TOPIC_FREE_HELP = {
       tier: 'free',
     },
     {
+      id: 'shelter',
+      title: 'Shelter',
+      type: 'free-help',
+      blurb: 'Free national helpline and housing advice — especially if home is at risk.',
+      url: 'https://www.shelter.org.uk/',
+      phone: '0808 800 4444',
+      tier: 'free',
+    },
+    {
       id: 'planning-portal',
       title: 'Find a planning decision (GOV.UK)',
       type: 'free-help',
@@ -44,6 +53,41 @@ const TOPIC_FREE_HELP = {
       title: 'Advicenow',
       type: 'free-help',
       blurb: 'Step-by-step guides for people dealing with legal problems.',
+      url: 'https://www.advicenow.org.uk/',
+      tier: 'free',
+    },
+  ],
+  'housing-tenancy': [
+    {
+      id: 'cab-housing',
+      title: 'Citizens Advice — housing',
+      type: 'free-help',
+      blurb: 'Free guidance on renting, notice to quit, deposits, and shared accommodation.',
+      url: 'https://www.citizensadvice.org.uk/housing/',
+      tier: 'free',
+    },
+    {
+      id: 'shelter',
+      title: 'Shelter',
+      type: 'free-help',
+      blurb: 'Free housing advice helpline — useful if you risk losing your home.',
+      url: 'https://england.shelter.org.uk/get_help',
+      phone: '0808 800 4444',
+      tier: 'free',
+    },
+    {
+      id: 'justice-for-tenants',
+      title: 'Justice for Tenants',
+      type: 'free-help',
+      blurb: 'Free advice and support for tenants with housing problems.',
+      url: 'https://www.justicefortenants.org/',
+      tier: 'free',
+    },
+    {
+      id: 'advicenow-housing',
+      title: 'Advicenow — housing guides',
+      type: 'free-help',
+      blurb: 'Practical guides on tenancy, eviction notices, and renting problems.',
       url: 'https://www.advicenow.org.uk/',
       tier: 'free',
     },
@@ -63,6 +107,32 @@ const TOPIC_FREE_HELP = {
       type: 'free-help',
       blurb: 'ADR / guidance for motor industry disputes (where the dealer is in a scheme).',
       url: 'https://www.themotorombudsman.org/',
+      tier: 'free',
+    },
+  ],
+  'consumer-parking': [
+    {
+      id: 'cab-parking',
+      title: 'Citizens Advice — parking tickets',
+      type: 'free-help',
+      blurb: 'Free guidance on council PCNs and how to appeal a parking ticket.',
+      url: 'https://www.citizensadvice.org.uk/consumer/parking-tickets/',
+      tier: 'free',
+    },
+    {
+      id: 'london-tribunals',
+      title: 'London Tribunals',
+      type: 'free-help',
+      blurb: 'Independent appeal for most London borough PCNs after the council rejects your challenge.',
+      url: 'https://www.londontribunals.gov.uk/',
+      tier: 'free',
+    },
+    {
+      id: 'traffic-penalty-tribunal',
+      title: 'Traffic Penalty Tribunal',
+      type: 'free-help',
+      blurb: 'Independent appeal for council PCNs outside London.',
+      url: 'https://www.trafficpenaltytribunal.gov.uk/',
       tier: 'free',
     },
   ],
@@ -107,16 +177,30 @@ function matchSignposts(matterType, topicId, latestText) {
 
   for (const section of bundle.sections) {
     const matterBoost = (section.matterTypes || []).includes(matterType)
+    // For known matters, skip unrelated specialist sections
+    if (!matterBoost && section.title !== 'Getting Help') continue
+
     for (const r of section.resources || []) {
       const hay = `${r.name} ${r.description || ''}`.toLowerCase()
       let score = matterBoost ? 4 : 0
-      if (topicId === 'housing-access' && /housing|shelter|homeless|tenant/.test(hay)) score += 8
+      if (section.title === 'Home and Housing' && matterType === 'housing') score += 8
+      if (
+        (topicId === 'housing-access' || topicId === 'housing-tenancy' || matterType === 'housing') &&
+        /housing|shelter|homeless|tenant|landlord|rent|deposit|hlpas|possession/.test(hay)
+      ) {
+        score += 8
+      }
       if (topicId === 'consumer-car' && /consumer|car|resolver|which/.test(hay)) score += 8
+      if (topicId === 'consumer-parking' && /parking|pcn|tribunal|motoring|consumer/.test(hay)) score += 8
+      if (topicId === 'consumer-parking' && /employment|acas|workplace/.test(hay)) score -= 16
       if (topicId === 'crime-motoring' && /crime|criminal|motoring|police/.test(hay)) score += 6
       if (/citizens advice|advicenow|lawworks|pro bono|legal aid/.test(hay)) score += 5
+      if (matterType === 'housing' && section.title === 'Getting Help' && !/citizens advice|advicenow|lawworks|legal aid|pro bono/.test(hay)) {
+        score -= 8
+      }
       if (/therap|counsell|intercultural|wellbeing/.test(hay) && !/trauma|mental/.test(text))
         score -= 15
-      if (score < 5) continue
+      if (score < 6) continue
       hits.push({
         id: `signpost:${section.title}:${r.name}`.toLowerCase().replace(/\s+/g, '-').slice(0, 80),
         title: r.name,
@@ -135,7 +219,21 @@ function matchSignposts(matterType, topicId, latestText) {
   return hits.slice(0, 6)
 }
 
-function directoryPointers(matterType, locationHint) {
+function directoryIssueQuery(matterType, topicId, taxonomySlug, locationHint) {
+  const pcn = taxonomySlug === 'parking_pcn' || topicId === 'consumer-parking'
+  const issue = pcn
+    ? 'parking PCN motoring RTA'
+    : matterType === 'housing'
+      ? 'housing neighbour dispute'
+      : matterType === 'crime'
+        ? 'motoring RTA'
+        : matterType === 'consumer'
+          ? 'consumer rights'
+          : matterType
+  return locationHint ? `${issue} ${locationHint}` : `${issue} solicitor`
+}
+
+function directoryPointers(matterType, locationHint, topicId, taxonomySlug) {
   const bundle = loadJson(path.join(DATA, 'v1Directories.json'))
   const entries = bundle?.entries || []
   const out = []
@@ -146,17 +244,7 @@ function directoryPointers(matterType, locationHint) {
     }
     let url = e.url
     if (e.searchUrlTemplate) {
-      const q = encodeURIComponent(
-        locationHint
-          ? `${matterType === 'housing' ? 'housing' : matterType} ${locationHint}`
-          : matterType === 'consumer'
-            ? 'consumer rights'
-            : matterType === 'housing'
-              ? 'housing neighbour dispute'
-              : matterType === 'crime'
-                ? 'motoring'
-                : 'solicitor',
-      )
+      const q = encodeURIComponent(directoryIssueQuery(matterType, topicId, taxonomySlug, locationHint))
       url = e.searchUrlTemplate.replace('{query}', q).replace('{issue}', q)
     }
     out.push({
@@ -173,11 +261,14 @@ function directoryPointers(matterType, locationHint) {
   return out.slice(0, 4)
 }
 
-function firmTopicInfluencers(matterType, topicId) {
+function firmTopicInfluencers(matterType, topicId, taxonomySlug) {
   const recPath = path.join(LEGAL_SHAMAN, 'data/firm-topic-recommendations.json')
   const data = loadJson(recPath)
   if (!data?.practice_areas) return []
-  const key = MATTER_PRACTICE[matterType] || (topicId === 'consumer-car' ? 'Consumer Law' : null)
+  const key =
+    taxonomySlug === 'parking_pcn' || topicId === 'consumer-parking' || topicId === 'crime-motoring'
+      ? 'Crime'
+      : MATTER_PRACTICE[matterType] || (topicId === 'consumer-car' ? 'Consumer Law' : null)
   if (!key) return []
   const rows = data.practice_areas[key] || []
   return rows
@@ -196,50 +287,129 @@ function firmTopicInfluencers(matterType, topicId) {
     }))
 }
 
-function liveSraSolicitors(hits, matterType, wantCar) {
-  return (hits || []).map((h) => {
-    const place = [h.city, h.postcode].filter(Boolean).join(' ')
-    const areas = String(h.workArea || '')
-      .replace(/[\[\]"]/g, '')
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .slice(0, 3)
-    const reason =
-      wantCar || matterType === 'consumer'
-        ? 'Listed for Consumer work on the SRA register — confirm they take this matter'
-        : matterType === 'housing'
-          ? 'Listed for property / housing work on the SRA register'
-          : 'Matched from live SRA register — verify specialism on their profile'
-    return {
-      id: `sra-live:${h.sraId}`,
-      title: h.name,
-      type: 'sra-live',
-      blurb: [reason, place, areas.length ? `Work areas: ${areas.join(', ')}` : '', h.sraId ? `SRA ${h.sraId}` : '']
+function liveSraSolicitors(hits, matterType, flags = {}) {
+  const { wantCar = false, wantMotoring = false, taxonomySlug = null } = flags
+  const pcn = taxonomySlug === 'parking_pcn' || wantMotoring
+  return (hits || [])
+    .map((h) => {
+      const place = [h.city, h.postcode].filter(Boolean).join(' ')
+      const areas = String(h.workArea || '')
+        .replace(/[\[\]"]/g, '')
+        .split(',')
+        .map((s) => s.trim())
         .filter(Boolean)
-        .join(' · ')
-        .slice(0, 220),
-      url:
-        h.profileUrl ||
-        h.website ||
-        `https://www.sra.org.uk/consumers/register/search/?searchText=${encodeURIComponent(h.sraId || h.name)}`,
-      phone: h.phone || undefined,
-      sraId: h.sraId,
-      tier: 'solicitor',
-      source: 'sra-live',
-      score: h.score || 0,
-    }
-  })
+      const shown = (
+        pcn ? areas.filter((a) => !/employment/i.test(a)) : areas
+      ).slice(0, 3)
+      const hay = shown.join(' ')
+      let reason = 'Matched from live SRA register — verify specialism on their profile'
+      if (pcn && /motoring|crime|road traffic|\brta\b|parking/i.test(hay)) {
+        reason = 'Listed for Motoring / RTA work — confirm they take council PCN appeals'
+      } else if (pcn && /consumer/i.test(hay)) {
+        reason = 'Listed for Consumer / parking work — confirm they take PCN or RTA matters'
+      } else if (wantCar || matterType === 'consumer') {
+        reason = 'Listed for Consumer work on the SRA register — confirm they take this matter'
+      } else if (matterType === 'housing') {
+        reason = 'Listed for property / housing work on the SRA register'
+      }
+      return {
+        id: `sra-live:${h.sraId}`,
+        title: h.name,
+        type: 'sra-live',
+        blurb: [reason, place, shown.length ? `Work areas: ${shown.join(', ')}` : '', h.sraId ? `SRA ${h.sraId}` : '']
+          .filter(Boolean)
+          .join(' · ')
+          .slice(0, 220),
+        url:
+          h.profileUrl ||
+          h.website ||
+          `https://www.sra.org.uk/consumers/register/search/?searchText=${encodeURIComponent(h.sraId || h.name)}`,
+        phone: h.phone || undefined,
+        sraId: h.sraId,
+        tier: 'solicitor',
+        source: 'sra-live',
+        score: h.score || 0,
+        workAreas: shown,
+      }
+    })
+    .filter((row) => {
+      if (!pcn) return true
+      const hay = `${row.blurb} ${(row.workAreas || []).join(' ')}`
+      const employmentOnly =
+        /employment/i.test(hay) && !/motoring|rta|parking|pcn|crime|consumer/i.test(hay)
+      return !employmentOnly
+    })
 }
 
 /**
- * @param {{ topicId?: string, matterType?: string, latestText?: string, locationHint?: string, jurisdiction?: string, critique?: string }} opts
+ * @param {{ topicId?: string, matterType?: string, latestText?: string, locationHint?: string, jurisdiction?: string, critique?: string, matterFrame?: { primaryIssues?: { slug: string }[], exclusions?: string[] } }} opts
  */
+export function classifyFromMatterFrame(matterFrame, classify = {}) {
+  const slug = matterFrame?.primaryIssues?.[0]?.slug
+  if (!slug) {
+    return {
+      matterType: classify.matterType,
+      topicId: classify.topicId,
+      taxonomySlug: classify.taxonomySlug,
+    }
+  }
+  const SLUG_MAP = {
+    parking_pcn: { matterType: 'consumer', topicId: 'consumer-parking' },
+    consumer_vehicle_repair: { matterType: 'consumer', topicId: 'consumer-car' },
+    conveyancing: { matterType: 'conveyancing', topicId: 'conveyancing-purchase' },
+    housing: { matterType: 'housing', topicId: 'housing-tenancy' },
+    neighbour_dispute: { matterType: 'housing', topicId: 'housing-access' },
+    employment: { matterType: 'employment', topicId: 'general' },
+    debt: { matterType: 'debt', topicId: 'general' },
+    consumer: { matterType: 'consumer', topicId: 'general' },
+    consumer_services: { matterType: 'consumer', topicId: 'general' },
+    consumer_small_claims: { matterType: 'consumer', topicId: 'general' },
+  }
+  const mapped = SLUG_MAP[slug] || {
+    matterType: classify.matterType,
+    topicId: classify.topicId,
+  }
+  return { ...mapped, taxonomySlug: slug }
+}
+
 export async function runHelpMatchAgent(opts = {}) {
-  const topicId = opts.topicId || 'general'
-  const matterType = opts.matterType || 'unknown'
+  let topicId = opts.topicId || 'general'
+  let matterType = opts.matterType || 'unknown'
   const latestText = opts.latestText || ''
   const locationHint = opts.locationHint || ''
+  let taxonomySlug = opts.taxonomySlug || null
+  const matterFrame = opts.matterFrame || null
+
+  if (matterFrame?.primaryIssues?.length) {
+    const canon = classifyFromMatterFrame(matterFrame, { matterType, topicId, taxonomySlug })
+    matterType = canon.matterType
+    topicId = canon.topicId
+    taxonomySlug = canon.taxonomySlug
+  }
+
+  // Orchestrator taxonomy is canonical — do not re-guess from "at my work" / tribunal.
+  if (
+    !matterFrame?.primaryIssues?.length &&
+    (taxonomySlug === 'parking_pcn' ||
+      topicId === 'consumer-parking' ||
+      /\bpcns?\b/i.test(latestText) ||
+      (opts.critique && /pcn|parking|motoring|rta|symmetry/i.test(opts.critique)))
+  ) {
+    matterType = 'consumer'
+    topicId = 'consumer-parking'
+    taxonomySlug = 'parking_pcn'
+  }
+
+  // Flatmate / tenancy / notice-to-quit stories → housing-tenancy free pack
+  if (
+    matterType === 'housing' &&
+    (topicId === 'general' || topicId === 'housing-access') &&
+    /tenant|landlord|flatmate|roommate|rent|deposit|notice to quit|section\s*21|possession|shared (house|flat)/i.test(
+      latestText,
+    )
+  ) {
+    topicId = 'housing-tenancy'
+  }
 
   const curated = TOPIC_FREE_HELP[topicId] || TOPIC_FREE_HELP.general
   const signposts = matchSignposts(matterType, topicId, latestText)
@@ -255,17 +425,29 @@ export async function runHelpMatchAgent(opts = {}) {
     if (freeHelp.length >= 8) break
   }
 
-  const directories = directoryPointers(matterType, locationHint)
+  const directories = directoryPointers(matterType, locationHint, topicId, taxonomySlug)
 
+  const wantMotoring = taxonomySlug === 'parking_pcn' || topicId === 'consumer-parking' || matterType === 'crime'
   const wantCar =
+    !wantMotoring &&
+    (topicId === 'consumer-car' || taxonomySlug === 'consumer_vehicle_repair')
+  const wantConsumer =
+    matterType === 'consumer' ||
     topicId === 'consumer-car' ||
-    /\bcar\b|vehicle|dealer|garage|mot\b|used car|motor\b/.test(String(latestText).toLowerCase())
-  const wantConsumer = matterType === 'consumer' || topicId === 'consumer-car' || wantCar
+    topicId === 'consumer-parking' ||
+    taxonomySlug === 'parking_pcn'
   const wantHousing =
-    matterType === 'housing' ||
-    topicId === 'housing-access' ||
-    /neighbour|driveway|landlord|tenant|boundary|planning/.test(String(latestText).toLowerCase())
-  const wantEmployment = matterType === 'employment'
+    matterType === 'housing' &&
+    taxonomySlug !== 'parking_pcn' &&
+    (topicId === 'housing-access' ||
+      topicId === 'housing-tenancy' ||
+      /neighbour|driveway|landlord|tenant|flatmate|roommate|boundary|planning|notice to quit|rent|deposit/.test(
+        String(latestText).toLowerCase(),
+      ))
+  const wantEmployment =
+    matterType === 'employment' &&
+    taxonomySlug !== 'parking_pcn' &&
+    !matterFrame?.exclusions?.includes('employment')
   const wantImmigration = matterType === 'immigration'
 
   const [sraStatus, sraSearch] = await Promise.all([
@@ -275,16 +457,22 @@ export async function runHelpMatchAgent(opts = {}) {
       matterType,
       query: latestText,
       limit: 5,
+      taxonomySlug,
       wantCar,
       wantConsumer,
       wantHousing,
       wantEmployment,
       wantImmigration,
+      wantMotoring,
     }),
   ])
 
-  const live = liveSraSolicitors(sraSearch.hits, matterType, wantCar)
-  const influencers = firmTopicInfluencers(matterType, topicId).filter(
+  const live = liveSraSolicitors(sraSearch.hits, matterType, {
+    wantCar,
+    wantMotoring,
+    taxonomySlug,
+  })
+  const influencers = firmTopicInfluencers(matterType, topicId, taxonomySlug).filter(
     (f) => !live.some((l) => l.sraId && f.sraId && l.sraId === f.sraId),
   )
 
@@ -309,6 +497,7 @@ export async function runHelpMatchAgent(opts = {}) {
     policy: 'free-first',
     topicId,
     matterType,
+    taxonomySlug,
     freeHelp,
     signposts: signposts.slice(0, 6),
     directories,

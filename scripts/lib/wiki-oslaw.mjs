@@ -393,7 +393,12 @@ Rules:
     2,
   )
 
-  const raw = await chatJson({ system, user })
+  const raw = await chatJson({
+    system,
+    user,
+    purpose: 'compile_wiki',
+    caller: 'wiki-oslaw',
+  })
   if (!raw) return base
 
   try {

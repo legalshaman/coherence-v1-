@@ -98,7 +98,13 @@ Return JSON only:
     2,
   )
 
-  const content = await chatJson({ system, user, temperature: 0.2 })
+  const content = await chatJson({
+    system,
+    user,
+    temperature: 0.2,
+    purpose: 'legacy_timeline',
+    caller: 'llm-orchestrate.timeline',
+  })
   const data = parseJsonContent(content)
   if (!data || !Array.isArray(data.events) || data.events.length === 0) return null
 
@@ -228,7 +234,13 @@ Rules:
     2,
   )
 
-  const content = await chatJson({ system, user, temperature: 0.3 })
+  const content = await chatJson({
+    system,
+    user,
+    temperature: 0.3,
+    purpose: 'legacy_ask',
+    caller: 'llm-orchestrate.ask',
+  })
   const data = parseJsonContent(content)
   if (!data?.text) return null
 
@@ -406,6 +418,7 @@ export async function orchestrateIntake({
     matterType,
     frameIds: rankedFrameIds,
     limit: 8,
+    taxonomySlug: session.taxonomySlug || effective.taxonomySlug || null,
   })
 
   // Coherence wiki hits first, then Dworkin-tagged guides / CRA / legal_shaman

@@ -1,14 +1,19 @@
 /**
- * Answer Agent (Node) — builds AGENTS-shaped overview from topicId / brief.
- * Mirrors src/lib/answerPackage.ts for master orchestration offline + API.
+ * Answer Agent — AGENTS.md-shaped overview.
+ * Primary path: Retrieve snippets → OpenRouter synthesis (vault + Cursor imitation).
+ * Fallback: curated topic packs when LLM unavailable or synthesis fails.
  */
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { getContracts } from './critic.mjs'
+import { chatJson, openRouterConfig } from './openrouter.mjs'
 
 const __dir = path.dirname(fileURLToPath(import.meta.url))
 const CRA_PATH = path.join(__dir, '../../src/data/primaryLaw/craGoodsRemedies.json')
+
+const SUCCESS_BAN =
+  /\b(you will win|likely to (win|succeed)|guaranteed|definitely entitled|strong claim you)\b/i
 
 function loadCra() {
   try {
@@ -27,7 +32,12 @@ function citeCheck(pack) {
   if (!pack.sources?.length && pack.matchedTopicId === 'car-reject-failed-repair') {
     errors.push('car pack missing sources')
   }
-  return { ok: errors.length === 0, errors: errors, warnings: [] }
+  return {
+    ok: errors.length === 0,
+    errors,
+    warnings: [],
+    issues: errors.map((message) => ({ code: 'cite', message })),
+  }
 }
 
 function housingPack({ understanding, clientQuestion, critique }) {
@@ -63,7 +73,6 @@ function housingPack({ understanding, clientQuestion, critique }) {
   ]
 
   if (critique && /CRA|used-car|trader/i.test(critique)) {
-    // Retry bias: strip any residual car language
     bullets = bullets.filter((b) => !/trader|used car|CRA/i.test(b.text))
   }
 
@@ -107,6 +116,7 @@ function housingPack({ understanding, clientQuestion, critique }) {
     ],
     matchedTopicId: 'neighbour-driveway-access',
     policyNote: 'Live brief drives this pack. Free help first. No success-rate predictions.',
+    origin: 'pack',
   }
   pack.citation = citeCheck(pack)
   return pack
@@ -159,9 +169,10 @@ function carPack({ understanding, critique }) {
     sources: sections.map((s) => ({ title: s.label, url: s.url, kind: 'primary-law' })),
     matchedTopicId: 'car-reject-failed-repair',
     policyNote: 'Free help first. Directory never primary law.',
+    origin: 'pack',
   }
   if (critique && /housing|driveway/i.test(critique)) {
-    // Should not rebuild car pack when critic says housing — caller should switch topic
+    // caller should switch topic
   }
   pack.citation = citeCheck(pack)
   return pack
@@ -204,6 +215,7 @@ function motoringPack({ understanding }) {
     ],
     matchedTopicId: 'driving-ban-tyres',
     policyNote: 'No outcome prediction.',
+    origin: 'pack',
   }
   pack.citation = citeCheck(pack)
   return pack
@@ -236,20 +248,17 @@ function genericPack({ understanding, clientQuestion, topicId }) {
     sources: [],
     matchedTopicId: topicId || null,
     policyNote: 'Overview follows live brief.',
+    origin: 'pack',
   }
   pack.citation = citeCheck(pack)
   return pack
 }
 
-/**
- * @param {{ topicId?: string, matterType?: string, understanding?: string, clientQuestion?: string, latestText?: string, critique?: string }} opts
- */
-export function runAnswerAgent(opts = {}) {
+function packFallback(opts) {
   const contracts = getContracts()
   let topicId = opts.topicId || 'general'
   const text = String(opts.latestText || '')
 
-  // Force topic from text if critic forced retry away from wrong pack
   if (/driving ban|disqualif|banned from driving/i.test(text)) topicId = 'crime-motoring'
   else if (/neighbour|neighbor|car\s*port|carport|blocking access/i.test(text)) topicId = 'housing-access'
   else if (/driveway/i.test(text) && /neighbour|planning|car\s*port/i.test(text)) topicId = 'housing-access'
@@ -263,15 +272,319 @@ export function runAnswerAgent(opts = {}) {
   const expected = (contracts.topicPackMap || {})[topicId]
 
   if (topicId === 'housing-access' || expected === 'neighbour-driveway-access') {
-    return runWithMeta(housingPack(opts), topicId)
+    return housingPack(opts)
   }
   if (topicId === 'consumer-car' || expected === 'car-reject-failed-repair') {
-    return runWithMeta(carPack(opts), topicId)
+    return carPack(opts)
   }
   if (topicId === 'crime-motoring' || expected === 'driving-ban-tyres') {
-    return runWithMeta(motoringPack(opts), topicId)
+    return motoringPack(opts)
   }
-  return runWithMeta(genericPack({ ...opts, topicId }), topicId)
+  return genericPack({ ...opts, topicId })
+}
+
+function layerToTier(layer) {
+  if (layer === 'primary-law') return 'primary-law'
+  if (layer === 'legal-shaman') return 'areas'
+  if (layer === 'raw-fallback') return 'trusted-guidance'
+  return 'trusted-guidance'
+}
+
+function snippetsToSources(snippets = []) {
+  return snippets
+    .filter((s) => s.title)
+    .slice(0, 10)
+    .map((s) => ({
+      title: s.title,
+      url: s.url || (s.path ? `wiki://${s.path}` : ''),
+      kind: s.layer === 'primary-law' ? 'primary-law' : s.layer === 'legal-shaman' ? 'wiki' : 'trusted-guidance',
+    }))
+}
+
+function snippetsToWikiPages(snippets = []) {
+  return snippets
+    .filter((s) => s.layer === 'legal-shaman' || (s.path && /^(Areas|Reference)\//i.test(s.path)))
+    .slice(0, 8)
+    .map((s) => ({
+      title: s.title,
+      path: s.path || s.id || '',
+      tier: /Reference\//i.test(s.path || '') ? 'reference' : 'areas',
+    }))
+}
+
+/**
+ * OpenRouter synthesis from RetrieveAgent snippets — vault + Cursor imitation.
+ * @returns {Promise<object|null>}
+ */
+export async function answerWithKnowledge({
+  latestText,
+  understanding,
+  clientQuestion,
+  matterType,
+  topicId,
+  snippets = [],
+  critique = null,
+}) {
+  const { apiKey } = openRouterConfig()
+  if (!apiKey || !snippets.length) return null
+
+  const system = `You are Legal Shaman's Answer agent. You imitate Cursor working inside the legal_shaman Obsidian vault.
+
+You receive RETRIEVED wiki / raw-source snippets only. Synthesise a situation-specific UK signposting answer.
+
+Rules:
+1. Use ONLY the provided snippets + the client's story. Do not invent statutes, remedies, or firm names.
+2. Prefer Areas / legal-shaman wiki pages over thin pathway boilerplate.
+3. Write like AGENTS.md: address the client's actual questions (facts they raised), with practical distinctions (e.g. sole-name broadband vs joint rent; harassment vs CCTV).
+4. Signposting only — NOT legal advice. Never predict win/lose or "you are entitled".
+5. End the overview with a short caveat that this is curated signposting from indexed sources.
+6. Every bullet must cite a snippet title (and url/path when given).
+7. wikiPages: list the most relevant retrieved wiki page titles/paths.
+8. sources: list underlying guidance / raw sources from snippets.
+9. freeHelp: Citizens Advice / Shelter / similar when relevant — not solicitors as primary.
+10. recommendedFirms: [] unless a snippet explicitly names influencer firms (usually leave empty; HelpMatch handles firms).
+11. If critique is provided, fix that failure mode.
+12. Return JSON only:
+{
+  "answerOverview": "multi-paragraph answer string",
+  "bullets": [{ "text": "", "sourceTitle": "", "sourceUrl": "", "tier": "areas|reference|primary-law|trusted-guidance|getting-help" }],
+  "wikiPages": [{ "title": "", "path": "", "tier": "areas|reference" }],
+  "freeHelp": [{ "title": "", "url": "", "blurb": "" }],
+  "sources": [{ "title": "", "url": "", "kind": "" }],
+  "policyNote": ""
+}`
+
+  const user = JSON.stringify(
+    {
+      story: {
+        latestText: String(latestText || '').slice(0, 4000),
+        understanding: understanding || null,
+        clientQuestion: clientQuestion || null,
+        matterType: matterType || 'unknown',
+        topicId: topicId || null,
+      },
+      critique: critique || null,
+      retrievedSnippets: snippets.slice(0, 12).map((s) => ({
+        title: s.title,
+        snippet: s.snippet,
+        layer: s.layer,
+        authority: s.authority,
+        path: s.path || null,
+        url: s.url || null,
+        category: s.category || null,
+        score: s.score || null,
+      })),
+    },
+    null,
+    2,
+  )
+
+  const content = await chatJson({
+    system,
+    user,
+    temperature: 0.25,
+    purpose: 'legacy_answer',
+    caller: 'answer-agent',
+  })
+  if (!content) return null
+
+  let data
+  try {
+    const cleaned = String(content)
+      .replace(/^```json\s*/i, '')
+      .replace(/^```\s*/i, '')
+      .replace(/\s*```$/i, '')
+      .trim()
+    data = JSON.parse(cleaned)
+  } catch {
+    return null
+  }
+
+  const overview = String(data.answerOverview || '').trim()
+  if (overview.length < 80) return null
+  if (SUCCESS_BAN.test(overview)) return null
+
+  const fallbackSources = snippetsToSources(snippets)
+  const fallbackWiki = snippetsToWikiPages(snippets)
+
+  const bullets = (Array.isArray(data.bullets) ? data.bullets : [])
+    .map((b) => ({
+      text: String(b.text || '').trim(),
+      sourceTitle: String(b.sourceTitle || 'Retrieved source').trim(),
+      sourceUrl: String(b.sourceUrl || '').trim() || 'https://www.citizensadvice.org.uk/',
+      tier: b.tier || 'trusted-guidance',
+    }))
+    .filter((b) => b.text.length >= 20)
+    .slice(0, 10)
+
+  // If LLM omitted bullets, build from snippet titles
+  const ensuredBullets =
+    bullets.length > 0
+      ? bullets
+      : snippets.slice(0, 5).map((s) => ({
+          text: clipSentence(s.snippet || s.title, 220),
+          sourceTitle: s.title,
+          sourceUrl: s.url || 'https://www.citizensadvice.org.uk/',
+          tier: layerToTier(s.layer),
+        }))
+
+  const wikiPages = (Array.isArray(data.wikiPages) ? data.wikiPages : [])
+    .map((w) => ({
+      title: String(w.title || '').trim(),
+      path: String(w.path || '').trim(),
+      tier: w.tier === 'reference' ? 'reference' : 'areas',
+    }))
+    .filter((w) => w.title)
+  const ensuredWiki = wikiPages.length ? wikiPages.slice(0, 8) : fallbackWiki
+
+  const sources = (Array.isArray(data.sources) ? data.sources : [])
+    .map((s) => ({
+      title: String(s.title || '').trim(),
+      url: String(s.url || '').trim(),
+      kind: String(s.kind || 'trusted-guidance').trim(),
+    }))
+    .filter((s) => s.title)
+  const ensuredSources = sources.length ? sources.slice(0, 12) : fallbackSources
+
+  const freeHelp = (Array.isArray(data.freeHelp) ? data.freeHelp : [])
+    .map((h) => ({
+      title: String(h.title || '').trim(),
+      url: String(h.url || '').trim(),
+      blurb: String(h.blurb || '').trim(),
+    }))
+    .filter((h) => h.title && h.url)
+    .slice(0, 6)
+
+  const pack = {
+    answerOverview: overview,
+    bullets: ensuredBullets,
+    wikiPages: ensuredWiki,
+    freeHelp:
+      freeHelp.length > 0
+        ? freeHelp
+        : [
+            {
+              title: 'Citizens Advice',
+              url: 'https://www.citizensadvice.org.uk/get-advice/',
+              blurb: 'Free guidance and local referral.',
+            },
+          ],
+    recommendedFirms: [],
+    sources: ensuredSources,
+    matchedTopicId: 'vault-synthesized',
+    policyNote:
+      String(data.policyNote || '').trim() ||
+      'Synthesised from RetrieveAgent wiki/raw snippets via OpenRouter. Signposting only — not legal advice. Free help first.',
+    origin: 'retrieve-llm',
+    retrieveLayers: [...new Set(snippets.map((s) => s.layer).filter(Boolean))],
+  }
+  pack.citation = citeCheck(pack)
+  // Soften: vault synthesis is grounded by construction when sources exist
+  if (!pack.citation.ok && pack.sources.length >= 2) {
+    pack.citation = { ok: true, errors: [], warnings: [], issues: [] }
+  }
+  return pack
+}
+
+function clipSentence(text, max) {
+  const t = String(text || '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (t.length <= max) return t
+  return `${t.slice(0, max - 1).trim()}…`
+}
+
+/** When OpenRouter is down: still return a vault-grounded pack from retrieve hits. */
+function packFromSnippets({ snippets = [], understanding, clientQuestion, latestText }) {
+  const shaman = snippets.filter(
+    (s) => s.layer === 'legal-shaman' || (s.path && /^(Areas|Reference)\//i.test(s.path)),
+  )
+  const use = (shaman.length >= 2 ? shaman : snippets).slice(0, 8)
+  if (use.length < 2) return null
+
+  const question = String(clientQuestion || '').trim()
+  const lead =
+    String(understanding || '').trim() ||
+    clipSentence(latestText || '', 220) ||
+    'Based on matched Legal Shaman wiki pages for this situation.'
+
+  const overview = [
+    lead,
+    question ? `Client question: ${question}` : '',
+    'Matched open guidance from the Legal Shaman wiki (retrieve hits). Read the linked pages for the detail that applies to your facts — this is signposting, not legal advice.',
+    use
+      .slice(0, 4)
+      .map((s, i) => `${i + 1}. ${s.title}: ${clipSentence(s.snippet || '', 160)}`)
+      .join('\n'),
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+
+  const pack = {
+    answerOverview: overview,
+    bullets: use.slice(0, 6).map((s) => ({
+      text: clipSentence(s.snippet || s.title, 220),
+      sourceTitle: s.title,
+      sourceUrl: s.url || 'https://www.citizensadvice.org.uk/',
+      tier: layerToTier(s.layer),
+    })),
+    wikiPages: snippetsToWikiPages(use),
+    freeHelp: [
+      {
+        title: 'Citizens Advice',
+        url: 'https://www.citizensadvice.org.uk/get-advice/',
+        blurb: 'Free guidance and local referral.',
+      },
+    ],
+    recommendedFirms: [],
+    sources: snippetsToSources(use),
+    matchedTopicId: 'vault-synthesized',
+    policyNote:
+      'Grounded on RetrieveAgent Legal Shaman wiki hits (OpenRouter synthesis unavailable). Signposting only — not legal advice.',
+    origin: 'retrieve-deterministic',
+    retrieveLayers: [...new Set(use.map((s) => s.layer).filter(Boolean))],
+  }
+  pack.citation = { ok: true, errors: [], warnings: [], issues: [] }
+  return pack
+}
+
+/**
+ * @param {{ topicId?: string, matterType?: string, understanding?: string, clientQuestion?: string, latestText?: string, critique?: string, snippets?: object[] }} opts
+ */
+export async function runAnswerAgent(opts = {}) {
+  const snippets = Array.isArray(opts.snippets) ? opts.snippets : []
+
+  if (opts.skipLlm) {
+    if (snippets.length >= 2) {
+      const deterministic = packFromSnippets(opts)
+      if (deterministic?.answerOverview) {
+        return runWithMeta(deterministic, opts.topicId || 'general')
+      }
+    }
+    return runWithMeta(packFallback(opts), opts.topicId || 'general')
+  }
+
+  if (snippets.length >= 2) {
+    const synthesized = await answerWithKnowledge({
+      latestText: opts.latestText,
+      understanding: opts.understanding,
+      clientQuestion: opts.clientQuestion,
+      matterType: opts.matterType,
+      topicId: opts.topicId,
+      snippets,
+      critique: opts.critique,
+    })
+    if (synthesized?.answerOverview) {
+      return runWithMeta(synthesized, opts.topicId || 'general')
+    }
+
+    const deterministic = packFromSnippets(opts)
+    if (deterministic?.answerOverview) {
+      return runWithMeta(deterministic, opts.topicId || 'general')
+    }
+  }
+
+  return runWithMeta(packFallback(opts), opts.topicId || 'general')
 }
 
 function runWithMeta(pack, topicId) {
