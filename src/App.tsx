@@ -11,6 +11,8 @@ import { LawyerPortal } from './components/LawyerPortal'
 import { ModeFork } from './components/ModeFork'
 import { FrameChips } from './components/FrameChips'
 import { ClosingNextSteps } from './components/ClosingNextSteps'
+import { ReformulationGate, type SearchDestination } from './components/ReformulationGate'
+import { logSearchEvent } from './lib/searchAnalytics'
 import { OslawView } from './components/OslawView'
 import { SraOrganisationView } from './components/SraOrganisationView'
 import { createInitialSession, senseDetails } from './lib/sense'
@@ -21,6 +23,8 @@ import { computeProgress, computeServiceConfidence } from './lib/slots'
 import { isBriefReady } from './lib/brief'
 import { enhanceQuestionWithLlm, getLlmStatus } from './lib/llmQuestion'
 import { proposeCoherentFrames } from './lib/frames'
+import { buildSearchContextProfile } from './lib/searchContext'
+import { styleTranslateForRetrieval } from './lib/styleTranslation'
 import { clearPersisted, loadPersisted, savePersisted } from './lib/persist'
 import { loadLawyerSession, type LawyerSession } from './lib/lawyerAuth'
 import type { Mode, Party, Prompt, SessionState, TimelineEvent } from './types'
@@ -214,6 +218,9 @@ export default function App() {
   const [notesAutoDownload, setNotesAutoDownload] = useState(false)
   const [lawyer, setLawyer] = useState<LawyerSession | null>(() => loadLawyerSession())
   const [selectedSraId, setSelectedSraId] = useState<string | null>(null)
+  const [pendingSearch, setPendingSearch] = useState<SearchDestination | null>(null)
+  const [enrichingSearch, setEnrichingSearch] = useState(false)
+  const [confirmedFrameId, setConfirmedFrameId] = useState<string | undefined>()
 
   const heuristicPrompt = useMemo(() => nextPrompt(session), [session])
   const [prompt, setPrompt] = useState<Prompt>(heuristicPrompt)
@@ -301,7 +308,43 @@ export default function App() {
 
   function openNotes(download = false) {
     setNotesAutoDownload(download)
+    setPendingSearch(null)
     setView('notes')
+  }
+
+  function requestSearch(destination: SearchDestination) {
+    if (session.reformulationOutcome === 'none' && session.rawInputs.length > 0) {
+      setPendingSearch(destination)
+      return
+    }
+    setPendingSearch(null)
+    setView(destination)
+  }
+
+  async function confirmSearchQuery(query: string, outcome: SessionState['reformulationOutcome']) {
+    const destination = pendingSearch || 'services'
+    setEnrichingSearch(true)
+    try {
+      let next: SessionState = {
+        ...session,
+        confirmedSearchQuery: query,
+        reformulationOutcome: outcome,
+      }
+      const profile = buildSearchContextProfile(next)
+      const style = await styleTranslateForRetrieval(next, profile)
+      next = {
+        ...next,
+        styleTranslatedQuery: style.retrieval,
+        searchContextTokens: profile.tokens,
+        searchIntent: profile.intent,
+        abPrimaryMetric: profile.abPrimaryMetric,
+      }
+      setSession(next)
+      setPendingSearch(null)
+      setView(destination)
+    } finally {
+      setEnrichingSearch(false)
+    }
   }
 
   function chooseMode(mode: Mode) {
@@ -347,6 +390,7 @@ export default function App() {
     setSession(fresh)
     setView('intake')
     setSelectedNode(undefined)
+    setPendingSearch(null)
     setPrompt(nextPrompt(fresh))
     setLlmBusy(false)
   }
@@ -380,7 +424,7 @@ export default function App() {
         session={session}
         frames={frames}
         onBack={() => setView('intake')}
-        onFindHelp={() => setView('services')}
+        onFindHelp={() => requestSearch('services')}
       />
     )
   }
@@ -446,7 +490,7 @@ export default function App() {
         <span className="shell__mark">Legal Shaman</span>
         <span className="shell__product">
           Coherence · Intake
-          {llmConfigured ? (llmBusy ? ' · sharpening…' : ' · OpenRouter') : ''}
+          {llmConfigured ? (llmBusy || enrichingSearch ? ' · sharpening…' : ' · OpenRouter') : ''}
           {session.rawInputs.length > 0 || session.answeredPromptIds.includes('mode_fork') ? (
             <>
               {' · '}
@@ -476,17 +520,55 @@ export default function App() {
         onUpdateGoal={(goal) => setSession((prev) => ({ ...prev, goal }))}
       />
 
-      <FrameChips frames={frames} />
+      <FrameChips
+        frames={frames}
+        confirmedFrameId={confirmedFrameId}
+        onConfirmFrame={(frameId) => {
+          setConfirmedFrameId(frameId)
+          logSearchEvent(session, {
+            view: 'intake',
+            type: 'frame_confirm',
+            frameId,
+          })
+        }}
+      />
 
       {showModeFork && <ModeFork onChoose={chooseMode} />}
 
       <main className="shell__main">
-        {closing ? (
+        {pendingSearch ? (
+          <ReformulationGate
+            session={session}
+            destination={pendingSearch}
+            llmConfigured={llmConfigured}
+            onConfirm={(query) => {
+              void confirmSearchQuery(query, 'confirmed')
+            }}
+            onUseOriginal={() => {
+              const original =
+                session.rawInputs.find((r) => r.trim().length >= 8)?.trim() ||
+                session.whatHappened.trim() ||
+                ''
+              void confirmSearchQuery(original, 'skipped')
+            }}
+            onCancel={() => setPendingSearch(null)}
+            onDownloadNotes={() => {
+              setSession((prev) => ({ ...prev, reformulationOutcome: 'refused' }))
+              openNotes(true)
+            }}
+            onConfirmRole={(role) => {
+              setSession((prev) => ({ ...prev, confirmedUserRole: role }))
+            }}
+            onAuthorityResolved={(next) => {
+              setSession(next)
+            }}
+          />
+        ) : closing ? (
           <ClosingNextSteps
             servicesReady={servicesReady}
             preferOslaw={session.mode === 'research'}
-            onOslaw={() => setView('oslaw')}
-            onFindHelp={() => setView('services')}
+            onOslaw={() => requestSearch('oslaw')}
+            onFindHelp={() => requestSearch('services')}
             onDownloadNotes={() => openNotes(true)}
             onAddDetail={() => setAddingDetail(true)}
           />
@@ -519,7 +601,7 @@ export default function App() {
         notesVisible={notesVisible}
         notesReady={notesReady}
         closing={closing || prompt.id === 'complete'}
-        onShowServices={() => setView('services')}
+        onShowServices={() => requestSearch('services')}
         onShowNotes={() => openNotes(false)}
       />
     </div>

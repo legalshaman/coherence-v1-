@@ -698,6 +698,108 @@ function sraSearchPlugin(mode: string): Plugin {
   }
 }
 
+function urlCheckPlugin(): Plugin {
+  const ALLOWED = new Set([
+    'www.citizensadvice.org.uk',
+    'citizensadvice.org.uk',
+    'www.gov.uk',
+    'gov.uk',
+    'www.legislation.gov.uk',
+    'legislation.gov.uk',
+    'www.acas.org.uk',
+    'acas.org.uk',
+    'www.popla.co.uk',
+    'popla.co.uk',
+    'www.britishparking.co.uk',
+    'britishparking.co.uk',
+    'www.ico.org.uk',
+    'ico.org.uk',
+    'www.moneyhelper.org.uk',
+    'moneyhelper.org.uk',
+    'england.shelter.org.uk',
+    'www.shelter.org.uk',
+    'www.nhs.uk',
+    'nhs.uk',
+  ])
+
+  async function handle(req: IncomingMessage, res: ServerResponse) {
+    res.setHeader('Content-Type', 'application/json')
+    if (req.method !== 'GET') {
+      res.statusCode = 405
+      res.end(JSON.stringify({ ok: false, error: 'method' }))
+      return
+    }
+    try {
+      const host = req.headers.host || 'localhost'
+      const rawUrl = req.url || '/'
+      const u = new URL(rawUrl, `http://${host}`)
+      const target = u.searchParams.get('url') || ''
+      if (!/^https:\/\//i.test(target)) {
+        res.statusCode = 400
+        res.end(JSON.stringify({ ok: false, error: 'https-only' }))
+        return
+      }
+      const hostname = new URL(target).hostname.toLowerCase()
+      const allowed =
+        ALLOWED.has(hostname) ||
+        [...ALLOWED].some((d) => hostname === d || hostname.endsWith('.' + d))
+      if (!allowed) {
+        // Unknown host: do not block in product; report unchecked
+        res.statusCode = 200
+        res.end(JSON.stringify({ ok: true, status: 0, unchecked: true }))
+        return
+      }
+      const upstream = await fetch(target, {
+        method: 'HEAD',
+        redirect: 'follow',
+        signal: AbortSignal.timeout(8000),
+        headers: { 'User-Agent': 'LegalShaman-URLCheck/1.0', Accept: '*/*' },
+      })
+      let status = upstream.status
+      // Some CDNs reject HEAD — fall back to GET range
+      if (status === 405 || status === 403 || status === 0) {
+        const get = await fetch(target, {
+          method: 'GET',
+          redirect: 'follow',
+          signal: AbortSignal.timeout(8000),
+          headers: {
+            'User-Agent': 'LegalShaman-URLCheck/1.0',
+            Accept: 'text/html',
+            Range: 'bytes=0-0',
+          },
+        })
+        status = get.status
+      }
+      const ok = status >= 200 && status < 400
+      res.statusCode = 200
+      res.end(JSON.stringify({ ok, status }))
+    } catch (err) {
+      res.statusCode = 200
+      res.end(
+        JSON.stringify({
+          ok: false,
+          status: 0,
+          error: err instanceof Error ? err.message : 'check-failed',
+        }),
+      )
+    }
+  }
+
+  return {
+    name: 'url-check-api',
+    configureServer(server) {
+      server.middlewares.use('/api/url-check', (req, res) => {
+        void handle(req, res)
+      })
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use('/api/url-check', (req, res) => {
+        void handle(req, res)
+      })
+    },
+  }
+}
+
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), openRouterPlugin(mode), sraSearchPlugin(mode)],
+  plugins: [react(), openRouterPlugin(mode), sraSearchPlugin(mode), urlCheckPlugin()],
 }))

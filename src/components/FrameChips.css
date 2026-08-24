@@ -47,3 +47,24 @@
   line-height: 1.35;
   color: var(--ink-faint);
 }
+
+.frames__confirm {
+  margin-top: 0.4rem;
+  font: inherit;
+  font-size: 0.72rem;
+  cursor: pointer;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid color-mix(in srgb, var(--ink) 40%, transparent);
+  background: transparent;
+  color: var(--ink);
+}
+
+.frames__confirm:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.frames__item--confirmed {
+  border-left-color: color-mix(in srgb, var(--ink) 70%, transparent);
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}

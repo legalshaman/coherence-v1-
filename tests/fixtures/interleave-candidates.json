@@ -1,0 +1,52 @@
+{
+  "meta": {
+    "ticket": "T4",
+    "description": "Candidate docs for team-draft interleaving (style-off A vs style+context B)",
+    "arms": {
+      "A": "raw lay query only",
+      "B": "glossary style translation + CAQI-ish context tokens"
+    }
+  },
+  "docs": [
+    { "id": "hous-deposit-schemes", "title": "Tenancy deposit protection schemes England", "terms": "deposit tenancy mydeposits tds dps reposit ast landlord tenant protection" },
+    { "id": "hous-s21-possession", "title": "Section 21 Housing Act notice seeking possession", "terms": "section 21 housing act 1988 possession eviction landlord tenant notice" },
+    { "id": "hous-joint-tenancy", "title": "Joint tenants rent liability England", "terms": "joint tenant flatmate housemate rent liable tenancy share arrears" },
+    { "id": "hous-disrepair", "title": "Landlord repair duties mould damp", "terms": "disrepair mould damp landlord repairs housing" },
+    { "id": "hous-homeless", "title": "Local authority homelessness duty", "terms": "homeless sofa surfing housing duty council" },
+    { "id": "emp-unfair-dismissal", "title": "Unfair dismissal ACAS early conciliation", "terms": "unfair dismissal sacked fired acas tribunal employment rights" },
+    { "id": "emp-constructive", "title": "Constructive unfair dismissal", "terms": "constructive dismissal resign force employer workplace" },
+    { "id": "emp-redundancy", "title": "Redundancy pay and process", "terms": "redundancy package retain employer job" },
+    { "id": "emp-pregnancy", "title": "Pregnancy maternity redundancy discrimination", "terms": "pregnant pregnancy maternity redundancy dismissal discrimination" },
+    { "id": "emp-wages", "title": "Unpaid wages overtime deductions", "terms": "wages unpaid overtime pay contractual hours employer" },
+    { "id": "debt-mortgage-possession", "title": "Mortgage possession repossession help", "terms": "mortgage repossession possession shortfall lender bank home" },
+    { "id": "debt-breathing-space", "title": "Debt breathing space scheme", "terms": "debt breathing space bailiff creditor ccj" },
+    { "id": "crime-police-property", "title": "Police seized property return challenge", "terms": "police confiscated seized property return e-bike eapc" },
+    { "id": "crime-nfa-victims", "title": "No further action police victim rights", "terms": "police no further action nfa victim photos complaint" },
+    { "id": "fam-ctf", "title": "Child Trust Fund CTF control", "terms": "child trust fund ctf junior isa parents money" },
+    { "id": "fam-inheritance", "title": "Inheritance probate estate claim", "terms": "inheritance probate estate parents house sibling share will" },
+    { "id": "fam-divorce-finances", "title": "Divorce separation finances home", "terms": "divorce separating wife claim parents house finances children" },
+    { "id": "imm-ilr", "title": "Indefinite leave to remain ILR refusals", "terms": "ilr indefinite leave home office visa refusal character" },
+    { "id": "cons-faulty-goods", "title": "Consumer Rights Act faulty goods refund", "terms": "refund faulty goods trader warranty consumer car dealer" },
+    { "id": "gen-neighbours", "title": "Neighbour parking disputes civil", "terms": "neighbour parking stickers car driveway civil dispute" },
+    { "id": "hous-deposit-claims", "title": "Claiming deposit compensation 3x", "terms": "deposit compensation unprotected claim adjudication dps" },
+    { "id": "emp-tribunal", "title": "Employment tribunal time limits", "terms": "employment tribunal claim time limit acas early conciliation" },
+    { "id": "debt-bailiffs", "title": "Bailiff enforcement rights", "terms": "bailiff enforcement warrant creditor debt" },
+    { "id": "crime-eapc", "title": "Electrically assisted pedal cycle rules", "terms": "eapc electrically assisted pedal cycle e-bike legal police" },
+    { "id": "hous-ast-basics", "title": "Assured shorthold tenancy basics", "terms": "ast assured shorthold tenancy landlord tenant england" },
+    { "id": "emp-notice", "title": "Notice periods dismissal", "terms": "notice period dismissed working from home hr letter" },
+    { "id": "noise-us-lawsuit", "title": "US lawsuit filing guide", "terms": "lawsuit statute of limitations attorney us court" },
+    { "id": "noise-visa-tourist", "title": "US tourist visa photo tips", "terms": "tourist visa photo beach holiday america" },
+    { "id": "noise-product-review", "title": "Best washing machines 2024", "terms": "washing machine review battery mot garage shopping" },
+    { "id": "noise-sports", "title": "Premier league fixtures", "terms": "football match score league" },
+    { "id": "hous-reposit-alt", "title": "Reposit deposit alternative explained", "terms": "reposit non-refundable deposit alternative landlord" },
+    { "id": "emp-zero-hours", "title": "Zero hours contract rights", "terms": "zero hours contract worker employee overtime" },
+    { "id": "fam-child-arrangements", "title": "Child arrangements orders", "terms": "child arrangements custody contact divorce" },
+    { "id": "imm-spouse", "title": "Spouse visa processing delays", "terms": "spouse visa home office delay processing" },
+    { "id": "debt-ccj", "title": "County court judgments CCJ", "terms": "ccj county court judgment creditor" },
+    { "id": "crime-theft", "title": "Theft sentencing magistrates", "terms": "theft offence magistrates criminal" },
+    { "id": "hous-section-8", "title": "Section 8 possession grounds", "terms": "section 8 housing act possession arrears" },
+    { "id": "emp-discrimination", "title": "Workplace discrimination equality act", "terms": "discrimination harassment equality act workplace" },
+    { "id": "cons-chargeback", "title": "Card chargeback consumer disputes", "terms": "chargeback refund cancel card trader" },
+    { "id": "gen-sra-find", "title": "Find a solicitor SRA", "terms": "solicitor adviser regulated sra find help" }
+  ]
+}

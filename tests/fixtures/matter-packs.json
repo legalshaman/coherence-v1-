@@ -1,0 +1,55 @@
+{
+  "meta": {
+    "ticket": "T3",
+    "description": "UK taxonomy matter packs — golden set must leave unknown/wrong consumer tags; flatmate prefers joint liability over deposit-only.",
+    "pass_all_required": true
+  },
+  "cases": [
+    {
+      "id": "mortgage-repossess",
+      "text": "My bank is threatening to repossess my home over a mortgage shortfall, but their systems won't let me make the payment / they're blocking me from paying. What can I do urgently in England to stop repossession and force them to accept payment?",
+      "expectedMatter": "debt",
+      "forbiddenMatters": ["unknown", "consumer", "family"],
+      "expectedPack": "mortgage_possession",
+      "expectedTopFrame": "debt-mortgage-possession",
+      "expectedL2": "mortgage_possession"
+    },
+    {
+      "id": "ebike-police",
+      "text": "Police confiscated my e-bike which I believe is perfectly legal. How do I get it back in the UK, and what paperwork or challenge process should I use?",
+      "expectedMatter": "crime",
+      "forbiddenMatters": ["unknown", "consumer"],
+      "expectedPack": "police_property_seizure",
+      "expectedTopFrame": "crime-property-seizure",
+      "expectedL2": "police_property_seizure"
+    },
+    {
+      "id": "parents-house-claim",
+      "text": "My parents died last year. My brother says their house is his alone, but Mum always said I'd get a share. England — can I claim against the estate / inheritance?",
+      "expectedMatter": "family",
+      "forbiddenMatters": ["unknown", "consumer", "housing"],
+      "expectedPack": "inheritance_succession",
+      "expectedTopFrame": "fam-inheritance",
+      "expectedL2": "inheritance_succession"
+    },
+    {
+      "id": "flatmate-rent",
+      "text": "England. I'm 23, flatmate is 29 and not paying his share of the rent. We're both on the tenancy and it's causing me serious stress. What are my options if he keeps not paying - can I remove him, end the tenancy, or am I stuck liable for his share?",
+      "expectedMatter": "housing",
+      "forbiddenMatters": ["unknown", "consumer"],
+      "expectedPack": "joint_tenancy_liability",
+      "expectedTopFrame": "hous-joint-liability",
+      "expectedL2": "joint_tenancy",
+      "preferFrameOver": "hous-deposit"
+    },
+    {
+      "id": "pregnant-redundancy",
+      "text": "England. Redundancy was extended to October. Employer now wants to retain me, but I'm 15 weeks pregnant and want to take the £50–60k redundancy package. Can they withdraw the redundancy offer because they want to keep me?",
+      "expectedMatter": "employment",
+      "forbiddenMatters": ["unknown", "consumer"],
+      "expectedPack": "pregnancy_redundancy",
+      "expectedTopFrame": "emp-pregnancy",
+      "expectedL2": "pregnancy_maternity"
+    }
+  ]
+}

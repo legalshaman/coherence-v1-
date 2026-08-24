@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { SessionState } from '../types'
 import type { LegalFrame } from '../lib/frames'
 import {
@@ -6,6 +6,7 @@ import {
   matterLabel,
   type HelpPack,
 } from '../lib/services'
+import { logSearchEvent } from '../lib/searchAnalytics'
 import './ServicesView.css'
 
 interface Props {
@@ -27,7 +28,15 @@ type Row = {
 
 type SignpostRow = Row & { section: string }
 
-function Item({ s, onOpenSraFirm }: { s: Row; onOpenSraFirm?: (sraId: string) => void }) {
+function Item({
+  s,
+  onOpenSraFirm,
+  onResultClick,
+}: {
+  s: Row
+  onOpenSraFirm?: (sraId: string) => void
+  onResultClick?: (id: string) => void
+}) {
   return (
     <li className="services__item">
       <div className="services__type">{s.type}</div>
@@ -38,12 +47,21 @@ function Item({ s, onOpenSraFirm }: { s: Row; onOpenSraFirm?: (sraId: string) =>
         <button
           type="button"
           className="services__link services__link--button"
-          onClick={() => onOpenSraFirm(s.sraId!)}
+          onClick={() => {
+            onResultClick?.(s.id)
+            onOpenSraFirm(s.sraId!)
+          }}
         >
           View firm profile →
         </button>
       ) : s.url ? (
-        <a className="services__link" href={s.url} target="_blank" rel="noreferrer">
+        <a
+          className="services__link"
+          href={s.url}
+          target="_blank"
+          rel="noreferrer"
+          onClick={() => onResultClick?.(s.id)}
+        >
           Open link →
         </a>
       ) : null}
@@ -55,10 +73,12 @@ function Section({
   title,
   rows,
   onOpenSraFirm,
+  onResultClick,
 }: {
   title: string
   rows: Row[]
   onOpenSraFirm?: (sraId: string) => void
+  onResultClick?: (id: string) => void
 }) {
   if (!rows.length) return null
   return (
@@ -66,7 +86,7 @@ function Section({
       <h2 className="services__section-title">{title}</h2>
       <ul className="services__list">
         {rows.map((s) => (
-          <Item key={s.id} s={s} onOpenSraFirm={onOpenSraFirm} />
+          <Item key={s.id} s={s} onOpenSraFirm={onOpenSraFirm} onResultClick={onResultClick} />
         ))}
       </ul>
     </section>
@@ -77,10 +97,12 @@ function FreeHelpSection({
   signpostGroups,
   legalAid,
   probono,
+  onResultClick,
 }: {
   signpostGroups: { title: string; rows: Row[] }[]
   legalAid: Row[]
   probono: Row[]
+  onResultClick?: (id: string) => void
 }) {
   const hasContent =
     signpostGroups.some((g) => g.rows.length > 0) || legalAid.length > 0 || probono.length > 0
@@ -96,7 +118,7 @@ function FreeHelpSection({
             <h3 className="services__group-title">{group.title}</h3>
             <ul className="services__list">
               {group.rows.map((s) => (
-                <Item key={s.id} s={s} />
+                <Item key={s.id} s={s} onResultClick={onResultClick} />
               ))}
             </ul>
           </div>
@@ -107,7 +129,7 @@ function FreeHelpSection({
           <h3 className="services__group-title">Legal aid</h3>
           <ul className="services__list">
             {legalAid.map((s) => (
-              <Item key={s.id} s={s} />
+              <Item key={s.id} s={s} onResultClick={onResultClick} />
             ))}
           </ul>
         </div>
@@ -117,7 +139,7 @@ function FreeHelpSection({
           <h3 className="services__group-title">Pro bono clinics</h3>
           <ul className="services__list">
             {probono.map((s) => (
-              <Item key={s.id} s={s} />
+              <Item key={s.id} s={s} onResultClick={onResultClick} />
             ))}
           </ul>
         </div>
@@ -129,6 +151,7 @@ function FreeHelpSection({
 export function ServicesView({ session, frames = [], onBack, onOpenSraFirm }: Props) {
   const [pack, setPack] = useState<HelpPack | null>(null)
   const [loading, setLoading] = useState(true)
+  const mountedAt = useRef(Date.now())
 
   const placeLine = [
     matterLabel(session.matterType),
@@ -142,6 +165,7 @@ export function ServicesView({ session, frames = [], onBack, onOpenSraFirm }: Pr
             ? 'Northern Ireland'
             : session.jurisdiction,
     session.goal ? `Goal: ${session.goal}` : '',
+    session.abPrimaryMetric !== 'unset' ? `AB: ${session.abPrimaryMetric}` : '',
   ]
     .filter(Boolean)
     .join(' · ')
@@ -149,16 +173,51 @@ export function ServicesView({ session, frames = [], onBack, onOpenSraFirm }: Pr
   useEffect(() => {
     let cancelled = false
     setLoading(true)
+    mountedAt.current = Date.now()
     void (async () => {
       const next = await buildHelpPack(session, frames)
       if (cancelled) return
       setPack(next)
       setLoading(false)
+      const resultIds = [
+        ...(session.authorityHits || []).map((h) =>
+          h.kind === 'law_firm' || h.tier === 'firm' ? `firm-${h.id}` : `auth-${h.id}`,
+        ),
+        ...next.signposts.map((s) => s.id),
+        ...next.legalAid.map((s) => s.id),
+        ...next.sraFirms.map((s) => s.id),
+        ...next.directories.map((s) => s.id),
+        ...next.phase2Wiki.map((s) => s.id),
+        ...next.v1Wiki.map((s) => s.id),
+        ...next.probono.map((s) => s.id),
+      ]
+      logSearchEvent(session, {
+        view: 'services',
+        type: 'impression',
+        resultIds,
+        meta: { primaryMetric: session.abPrimaryMetric },
+      })
     })()
     return () => {
       cancelled = true
+      const dwellMs = Date.now() - mountedAt.current
+      if (dwellMs >= 800) {
+        logSearchEvent(session, {
+          view: 'services',
+          type: 'dwell',
+          dwellMs,
+        })
+      }
     }
   }, [session, frames])
+
+  function onResultClick(id: string) {
+    logSearchEvent(session, {
+      view: 'services',
+      type: 'click',
+      resultId: id,
+    })
+  }
 
   const phase2Rows: Row[] =
     pack?.phase2Wiki.map((s) => ({
@@ -242,12 +301,39 @@ export function ServicesView({ session, frames = [], onBack, onOpenSraFirm }: Pr
     rows: signpostGroupMap.get(title) ?? [],
   }))
 
+  const authorityOfficial = (session.authorityHits || []).filter(
+    (h) => h.kind !== 'law_firm' && h.tier !== 'firm',
+  )
+  const authorityFirms = (session.authorityHits || []).filter(
+    (h) => h.kind === 'law_firm' || h.tier === 'firm',
+  )
+
+  const authorityRows: Row[] = authorityOfficial.map((h) => ({
+    id: `auth-${h.id}`,
+    type: `Trusted · ${h.tier}`,
+    title: h.title,
+    blurb: session.authorityAuditOk
+      ? 'Curated UK authority page (offline match — not live crawl).'
+      : 'Matched from curated seeds — treat carefully; not legal advice.',
+    url: h.url,
+  }))
+
+  const firmRows: Row[] = authorityFirms.map((h) => ({
+    id: `firm-${h.id}`,
+    type: `Law firm · ${h.firm || 'commentary'}`,
+    title: h.title,
+    blurb: `${h.firm || 'UK firm'} blog commentary — not official GOV.UK guidance, not an endorsement, not legal advice. Check SRA registration before instructing anyone.`,
+    url: h.url,
+  }))
+
   const freeRows: Row[] = [...signRows, ...aidRows, ...proRows]
 
   const guidanceRows: Row[] = [...phase2Rows, ...v1Rows]
 
   const empty =
     !loading &&
+    !authorityRows.length &&
+    !firmRows.length &&
     !freeRows.length &&
     !sraRows.length &&
     !dirRows.length &&
@@ -294,25 +380,38 @@ export function ServicesView({ session, frames = [], onBack, onOpenSraFirm }: Pr
         <p className="services__blurb">No matches yet — try adding a place or more detail.</p>
       ) : (
         <>
+          <Section
+            title="Trusted UK guidance (official)"
+            rows={authorityRows}
+            onResultClick={onResultClick}
+          />
+          <Section
+            title="Law firm commentary (cited blogs)"
+            rows={firmRows}
+            onResultClick={onResultClick}
+          />
           <FreeHelpSection
             signpostGroups={signpostGroups}
             legalAid={aidRows}
             probono={proRows}
+            onResultClick={onResultClick}
           />
           <Section
             title="SRA-regulated solicitors (live register)"
             rows={sraRows}
             onOpenSraFirm={onOpenSraFirm}
+            onResultClick={onResultClick}
           />
-          <Section title="Official directories" rows={dirRows} />
-          <Section title="Guidance (UK legal wiki)" rows={guidanceRows} />
+          <Section title="Official directories" rows={dirRows} onResultClick={onResultClick} />
+          <Section title="Guidance (UK legal wiki)" rows={guidanceRows} onResultClick={onResultClick} />
         </>
       )}
 
       <p className="services__note">
-        Signposts only — verify regulation and suitability yourself. Not a recommendation ranking. Not legal
-        advice. SRA firm cards come from the live synced register when DATABASE_URL is available; otherwise use
-        the official directory links below.
+        Signposts only — verify regulation and suitability yourself. Firm blog cites are commentary, not
+        primary law and not a recommendation to instruct that firm. Not legal advice. SRA firm cards come
+        from the live synced register when DATABASE_URL is available; otherwise use the official directory
+        links below.
       </p>
     </div>
   )

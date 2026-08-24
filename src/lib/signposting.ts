@@ -1,4 +1,5 @@
 import type { MatterType, SessionState } from '../types'
+import { buildRetrievalText } from './retrievalText'
 
 export interface SignpostResource {
   name: string
@@ -40,14 +41,7 @@ async function load(): Promise<Bundle> {
 }
 
 function sessionText(session: SessionState): string {
-  return [
-    ...session.rawInputs,
-    session.whatHappened,
-    session.goal,
-    session.matterType,
-  ]
-    .join(' ')
-    .toLowerCase()
+  return buildRetrievalText(session)
 }
 
 const GENERAL_HELP =

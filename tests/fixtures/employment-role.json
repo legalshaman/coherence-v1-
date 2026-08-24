@@ -1,0 +1,128 @@
+{
+  "meta": {
+    "ticket": "T2",
+    "description": "Employee vs employer role inference. Party role 'employer' is the other side, not the user.",
+    "accuracy_threshold": 0.9
+  },
+  "cases": [
+    {
+      "id": "sacked-still-working",
+      "expected": "employee",
+      "text": "I think I was made redundant but nobody properly told me, and I've kept working from home - they still send me files and I still have systems access. HR say they sent a letter. I've now passed 2 years' service while continuing to work. What are my rights around unfair dismissal / unpaid wages, and should I contact ACAS?",
+      "parties": [{ "label": "Employer", "role": "employer" }]
+    },
+    {
+      "id": "force-resignation",
+      "expected": "employee",
+      "text": "England. My employer is trying to force me to resign. They're making my role impossible and hinting I should quit rather than going through a fair process. What counts as constructive dismissal?",
+      "parties": [{ "label": "Employer", "role": "employer" }]
+    },
+    {
+      "id": "pregnant-redundancy",
+      "expected": "employee",
+      "text": "England. Redundancy was extended to October. Employer now wants to retain me, but I'm 15 weeks pregnant and want to take the £50–60k redundancy package. Can they withdraw the redundancy offer?",
+      "parties": [{ "label": "Employer", "role": "employer" }]
+    },
+    {
+      "id": "unpaid-overtime",
+      "expected": "employee",
+      "text": "My boss makes me do unpaid overtime every weekend. I'm a worker on a zero-hours contract. Can I claim the wages?"
+    },
+    {
+      "id": "unfair-dismissal-2yr",
+      "expected": "employee",
+      "text": "I was sacked after 3 years without a hearing. Is this unfair dismissal and should I go to ACAS early conciliation?"
+    },
+    {
+      "id": "i-was-fired",
+      "expected": "employee",
+      "text": "I was fired last Friday for taking sick leave. Do I have any rights?"
+    },
+    {
+      "id": "my-employer-wont-pay",
+      "expected": "employee",
+      "text": "My employer hasn't paid my wages for two months. What can I do?"
+    },
+    {
+      "id": "constructive-hint",
+      "expected": "employee",
+      "text": "They're trying to force me to resign by cutting my hours. Does that count as constructive dismissal?"
+    },
+    {
+      "id": "tribunal-claim",
+      "expected": "employee",
+      "text": "I want to take my employer to an employment tribunal for discrimination at work."
+    },
+    {
+      "id": "im-an-employee",
+      "expected": "employee",
+      "text": "I'm an employee and HR won't give me a written statement of particulars."
+    },
+    {
+      "id": "beyond-contractual-hours",
+      "expected": "employee",
+      "text": "Employer requiring us to work beyond contractual hours without overtime pay. England. I'm on a full-time contract."
+    },
+    {
+      "id": "notice-period-employee",
+      "expected": "employee",
+      "text": "I've been dismissed and they want me to work my notice from home. What are my rights?"
+    },
+    {
+      "id": "employer-can-i-sack",
+      "expected": "employer",
+      "text": "As an employer, can I sack a worker who keeps turning up late? Small business in England."
+    },
+    {
+      "id": "i-am-the-employer",
+      "expected": "employer",
+      "text": "I am the employer. One of my staff has gone off sick long-term. How do I manage a fair process?"
+    },
+    {
+      "id": "my-staff-theft",
+      "expected": "employer",
+      "text": "I think my employee has been stealing stock. What steps should I take before dismissing them?"
+    },
+    {
+      "id": "i-employ-two",
+      "expected": "employer",
+      "text": "I employ two people in my shop. Can I change their contracts to cut hours?"
+    },
+    {
+      "id": "how-do-i-dismiss",
+      "expected": "employer",
+      "text": "How do I dismiss someone fairly for misconduct? I run a small company."
+    },
+    {
+      "id": "im-the-employer-redundancy",
+      "expected": "employer",
+      "text": "I'm the employer looking at making two roles redundant. What process do I need?"
+    },
+    {
+      "id": "vague-employment-unknown",
+      "expected": "unknown",
+      "text": "Need advice about an employment dispute involving a written contract.",
+      "matterType": "employment",
+      "expectClarify": true
+    },
+    {
+      "id": "party-employer-only-no-patient",
+      "expected": "unknown",
+      "text": "Looking into an employment situation at a company.",
+      "parties": [{ "label": "Employer", "role": "employer" }],
+      "matterType": "employment",
+      "expectClarify": true
+    },
+    {
+      "id": "adult-deposit-not-employee",
+      "expected": "tenant",
+      "text": "Landlord won't return my deposit after I left the flat in London."
+    },
+    {
+      "id": "confirmed-override-employer",
+      "expected": "employer",
+      "text": "I was sacked last week.",
+      "confirmedUserRole": "employer"
+    }
+  ]
+}

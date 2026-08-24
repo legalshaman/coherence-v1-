@@ -1,5 +1,6 @@
 import type { SessionState } from '../types'
 import type { KnowledgeHit } from './knowledgeTypes'
+import { buildRetrievalText } from './retrievalText'
 
 export interface V1WikiPage {
   id: string
@@ -40,18 +41,7 @@ async function load(): Promise<V1WikiBundle> {
 }
 
 function sessionText(session: SessionState): string {
-  return [
-    ...session.rawInputs,
-    session.whatHappened,
-    session.howCaused,
-    session.goal,
-    ...session.events.map((e) => e.label),
-    ...session.documents,
-    session.matterType,
-    session.locationHint,
-  ]
-    .join(' ')
-    .toLowerCase()
+  return buildRetrievalText(session)
 }
 
 function primaryUrl(page: V1WikiPage): string {

@@ -1,0 +1,172 @@
+{
+  "suite": "authority-interrogator",
+  "cases": [
+    {
+      "id": "parking-pcn",
+      "text": "Got a parking fine from Parking Eye at the supermarket, how do I challenge a PCN?",
+      "expectMinHits": 1,
+      "expectHitIdContains": "parking",
+      "expectNotHitIdContains": "neighbour",
+      "expectAuditOk": true,
+      "expectMatter": "other"
+    },
+    {
+      "id": "jury-summons",
+      "text": "I forgot about jury service summons and missed the date — what happens?",
+      "expectMinHits": 1,
+      "expectHitIdContains": "jury",
+      "expectAuditOk": true
+    },
+    {
+      "id": "iva-debt",
+      "text": "Debt advisor pushed me into an IVA individual voluntary arrangement — can I get out?",
+      "expectMinHits": 1,
+      "expectHitIdContains": "iva",
+      "expectAuditOk": true,
+      "expectMatter": "debt"
+    },
+    {
+      "id": "gym-cancel",
+      "text": "Gym won't let me cancel my membership subscription, England",
+      "expectMinHits": 1,
+      "expectHitIdContains": "gym",
+      "expectNotHitIdContains": "child",
+      "expectAuditOk": true,
+      "expectMatter": "consumer"
+    },
+    {
+      "id": "care-not-car",
+      "text": "My granny's care home is costing a fortune in nursing home fees",
+      "expectMinHits": 1,
+      "expectHitIdContains": "care",
+      "expectNotHitIdContains": "leg-cra",
+      "expectAuditOk": true
+    },
+    {
+      "id": "boundary-car-not-care",
+      "text": "(unit)"
+    },
+    {
+      "id": "tenancy-clause",
+      "text": "Is this clause in my rental contract / tenancy agreement England legal or enforceable?",
+      "expectMinHits": 1,
+      "expectHitIdContains": "tenancy",
+      "expectAuditOk": true,
+      "expectMatter": "housing"
+    },
+    {
+      "id": "yodel-parcel",
+      "text": "Yodel collected wrong parcel instead of my beer keg delivery",
+      "expectMinHits": 1,
+      "expectHitIdContains": "parcel",
+      "expectAuditOk": true,
+      "expectMatter": "consumer"
+    },
+    {
+      "id": "workplace-harassment",
+      "text": "Workplace harassment and stalking by a colleague at work England",
+      "expectMinHits": 1,
+      "expectHitIdContains": "harassment",
+      "expectAuditOk": true,
+      "expectMatter": "employment"
+    },
+    {
+      "id": "firm-leasehold",
+      "text": "Understanding liability for remedial works on a leasehold flat and ground rent England",
+      "expectMinHits": 1,
+      "expectHitIdContains": "taylor-rose",
+      "expectAuditOk": true
+    },
+    {
+      "id": "firm-child-holiday",
+      "text": "Summer holidays with children parental consent taking my child abroad England",
+      "expectMinHits": 1,
+      "expectHitIdContains": "taylor-rose",
+      "expectAuditOk": true,
+      "expectMatter": "family"
+    },
+    {
+      "id": "firm-lawhive-section21",
+      "text": "What happens after a Section 21 notice from my landlord, can they change the locks?",
+      "expectMinHits": 1,
+      "expectHitIdContains": "lawhive",
+      "expectAuditOk": true,
+      "expectMatter": "housing"
+    },
+    {
+      "id": "firm-topic-gate-no-divorce-on-cis",
+      "text": "Working through agencies under CIS and haven't been paid for construction work England",
+      "expectMinHits": 1,
+      "expectHitIdContains": "cis",
+      "expectNotHitIdContains": "divorce",
+      "expectAuditOk": true,
+      "expectMatter": "employment"
+    },
+    {
+      "id": "seed-unpaid-wages-acas",
+      "text": "My employer hasn't paid my wages and I'm seeking lost earnings England",
+      "expectMinHits": 1,
+      "expectHitIdContains": "wages",
+      "expectAuditOk": true,
+      "expectMatter": "employment"
+    },
+    {
+      "id": "seed-address-not-parcel",
+      "text": "Someone else potentially using my address for post and companies England",
+      "expectMinHits": 1,
+      "expectHitIdContains": "personal-details",
+      "expectNotHitIdContains": "parcel",
+      "expectAuditOk": true
+    },
+    {
+      "id": "seed-police-intersection",
+      "text": "Went at the wrong time at a police controlled intersection officer waved traffic fine and points England",
+      "expectMinHits": 1,
+      "expectHitIdContains": "police",
+      "expectAuditOk": true,
+      "expectMatter": "other"
+    },
+    {
+      "id": "seed-facebook-uni",
+      "text": "My town's Facebook page got renamed by a group admin university asking about involvement student disciplinary England",
+      "expectMinHits": 1,
+      "expectHitIdContains": "student",
+      "expectAuditOk": true,
+      "expectMatter": "other"
+    },
+    {
+      "id": "seed-rta-parked",
+      "text": "Accidentally hit a parked car while reversing and left no note — duty to report road traffic accident England",
+      "expectMinHits": 1,
+      "expectHitIdContains": "rta",
+      "expectAuditOk": true
+    },
+    {
+      "id": "seed-neighbour-trees",
+      "text": "Trees within my boundary cut down by neighbour and dumped England tree or hedge dispute",
+      "expectMinHits": 1,
+      "expectHitIdContains": "neighbour-trees",
+      "expectAuditOk": true
+    },
+    {
+      "id": "seed-working-time-care",
+      "text": "Adult assisted living support worker no designated breaks working hours night work England",
+      "expectMinHits": 1,
+      "expectHitIdContains": "working-time",
+      "expectAuditOk": true
+    },
+    {
+      "id": "seed-wildlife-vet",
+      "text": "Taking wild animals to the vet England animal welfare wildlife injured animal",
+      "expectMinHits": 1,
+      "expectHitIdContains": "animal-welfare",
+      "expectAuditOk": true
+    },
+    {
+      "id": "no-match-gibberish",
+      "text": "xyzzy plugh fnord unrelated nonsense",
+      "expectMinHits": 0,
+      "expectAuditOk": false
+    }
+  ]
+}

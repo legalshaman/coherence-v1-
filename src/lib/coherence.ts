@@ -8,6 +8,7 @@
 import type { SessionState } from '../types'
 import type { LegalFrame } from './frames'
 import { clipPhrase } from './timelineExtract'
+import { buildRetrievalText } from './retrievalText'
 
 /** Lightweight wiki / guidance node for the session graph. */
 export interface WikiCandidate {
@@ -55,18 +56,7 @@ export interface CoherencePassResult {
 }
 
 function corpus(session: SessionState): string {
-  return [
-    ...session.rawInputs,
-    session.whatHappened,
-    session.howCaused,
-    session.goal,
-    ...session.events.map((e) => `${e.label} ${e.rawSpan ?? ''}`),
-    ...session.parties.map((p) => `${p.label} ${p.role ?? ''}`),
-    ...session.documents,
-    ...session.softFlags,
-  ]
-    .join(' ')
-    .toLowerCase()
+  return buildRetrievalText(session)
 }
 
 function clip(text: string, max = 72): string {
@@ -241,21 +231,33 @@ function narrativeSupportReasons(frameId: string, text: string): string[] {
     'hous-possession': [[/evict|lock|possession|section\s*21|section\s*8/, 'Possession / eviction language']],
     'hous-disrepair': [[/mould|mold|damp|\brepairs?\b|disrepair/, 'Disrepair / conditions language']],
     'hous-deposit': [[/deposit|\brents?\b|arrears/, 'Rent / deposit language']],
+    'hous-joint-liability': [
+      [/flatmate|housemate|joint\s+tenant|both\s+on\s+the\s+tenancy|liable/, 'Joint tenancy / flatmate liability'],
+    ],
     'hous-homeless': [[/homeless|sofa|nowhere to stay/, 'Homelessness language']],
     'hous-general': [[/landlord|tenant|housing|\brents?\b/, 'Housing language present']],
-    'emp-unfair': [[/dismiss|fired|sacked|constructive/, 'Dismissal language']],
+    'emp-unfair': [[/dismiss|fired|sacked|constructive|redundan/, 'Dismissal language']],
+    'emp-pregnancy': [[/pregnant|pregnancy|maternity/, 'Pregnancy / maternity language']],
     'emp-wages': [[/wage|pay|holiday|contract|hours/, 'Pay / contract language']],
     'emp-discrim': [[/discriminat|harass|whistle/, 'Discrimination / harassment language']],
     'emp-tribunal': [[/tribunal|acas|claim/, 'Tribunal / ACAS language']],
     'emp-general': [[/employer|job|work|employment/, 'Employment language present']],
+    'debt-mortgage-possession': [[/mortgage|repossess/, 'Mortgage / repossession language']],
     'debt-enforcement': [[/bailiff|enforcement|warrant/, 'Enforcement / bailiff language']],
     'debt-ccj': [[/ccj|county court|judgment/, 'CCJ / judgment language']],
     'debt-solution': [[/afford|iva|bankruptcy|breathing/, 'Debt solution language']],
-    'debt-general': [[/debt|owe|creditor|money/, 'Debt language present']],
+    'debt-general': [[/debt|owe|creditor|money|mortgage/, 'Debt language present']],
     'fam-children': [[/child|custody|contact|arrangement/, 'Children / arrangements language']],
     'fam-divorce': [[/divorce|separat|finances/, 'Divorce / separation language']],
-    'fam-domestic': [[/domestic|abuse|injunction|hit me|threat/, 'Domestic abuse / safety language']],
-    'fam-general': [[/family|partner|divorce|child/, 'Family language present']],
+    'fam-domestic': [
+      [/domestic\s*abuse|injunction|non-molestation|hit me|threatened me/, 'Domestic abuse / safety language'],
+    ],
+    'fam-trusts-ctf': [[/trust fund|\bctf\b|junior isa/, 'Trust / CTF language']],
+    'fam-inheritance': [[/inherit|probate|estate|parents?.*(house|home)|sibling/, 'Inheritance / estate language']],
+    'fam-general': [[/family|partner|divorce|child|inherit|trust/, 'Family language present']],
+    'crime-property-seizure': [[/confiscat|seiz|police.*(bike|property|phone)|get it back/, 'Police seizure language']],
+    'crime-police': [[/police|arrest|criminal|offence/, 'Police / crime language']],
+    'crime-general': [[/police|criminal|offence/, 'Crime language present']],
     'cons-refund': [[/refund|cancel|return|chargeback/, 'Refund / cancellation language']],
     'cons-faulty': [[/faulty|broken|guarantee|warranty|broke down/, 'Faulty goods / services language']],
     'cons-trader': [[/trader|scam|mis-sell|garage|unfair/, 'Trader / unfair practice language']],

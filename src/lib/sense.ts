@@ -6,6 +6,7 @@ import {
   mergeTimelineEvents,
   summariseToLabel,
 } from './timelineExtract'
+import { classifyUkTaxonomy } from './ukTaxonomy'
 
 const uid = () => Math.random().toString(36).slice(2, 10)
 
@@ -39,6 +40,9 @@ function looksConsumer(t: string): boolean {
 }
 
 function detectMatter(text: string): MatterType {
+  const tax = classifyUkTaxonomy(text)
+  if (tax && tax.confidence >= 0.8) return tax.matterType
+
   const t = text.toLowerCase()
   if (/conveyanc|solicitor.*(buy|sell|purchase)|buying a (flat|house)|stamp duty/.test(t))
     return 'conveyancing'
@@ -46,7 +50,7 @@ function detectMatter(text: string): MatterType {
   if (/accident at work|workplace|injured|personal injury|\bpi\b|slipped|crash|whiplash/.test(t))
     return 'personal_injury'
   // Consumer before housing: vehicle/goods stories must not flip on substring "rent"
-  if (looksConsumer(t) && !looksHousing(t)) return 'consumer'
+  if (looksConsumer(t) && !looksHousing(t) && !tax) return 'consumer'
   if (looksHousing(t)) return 'housing'
   if (
     /employer|dismiss|fired|sacked|redundan|tribunal|wages|unfair dismiss|constructive dismiss|hasn'?t paid my (wage|pay)/.test(
@@ -56,15 +60,16 @@ function detectMatter(text: string): MatterType {
     return 'employment'
   if (/divorce|custody|child arrangement|child contact|domestic|partner left|care order/.test(t))
     return 'family'
-  if (/debt|bailiff|ccj|creditor|owed|owe money|county court judgment|enforcement/.test(t))
+  if (/debt|bailiff|ccj|creditor|owed|owe money|county court judgment|enforcement|mortgage|repossess/.test(t))
     return 'debt'
   if (looksConsumer(t)) return 'consumer'
   if (
-    /sentenc|magistrates|arrest|charg(?:ed|e)|bail|police station|criminal|offence|cps|witness statement|victim of crime|fraud|theft|assault/.test(
+    /sentenc|magistrates|arrest|charg(?:ed|e)|bail|police station|criminal|offence|cps|witness statement|victim of crime|fraud|theft|assault|confiscat|seiz/.test(
       t,
     )
   )
     return 'crime'
+  if (tax && tax.confidence >= 0.55) return tax.matterType
   if (/lawyer|solicitor|barrister|legal help|advice/.test(t)) return 'other'
   return 'unknown'
 }
@@ -120,6 +125,20 @@ export function createInitialSession(): SessionState {
     softFlags: [],
     safetyRisk: false,
     answeredPromptIds: [],
+    confirmedSearchQuery: '',
+    reformulationOutcome: 'none',
+    styleTranslatedQuery: '',
+    searchContextTokens: [],
+    searchIntent: 'unknown',
+    abPrimaryMetric: 'unset',
+    confirmedUserRole: 'unset',
+    ukTaxonomyL1: '',
+    ukTaxonomyL2: '',
+    ukTaxonomyPackId: '',
+    ukTaxonomyConfidence: 0,
+    authorityAnswers: [],
+    authorityHits: [],
+    authorityAuditOk: false,
   }
 }
 
@@ -231,6 +250,9 @@ export function senseDetails(rawInput: string, prev: SessionState): SessionState
     howCaused = causeMatch[0].trim()
   }
 
+  const taxBlob = `${prev.rawInputs.join(' ')} ${text}`
+  const tax = classifyUkTaxonomy(taxBlob)
+
   return {
     ...prev,
     rawInputs: [...prev.rawInputs, text],
@@ -246,5 +268,9 @@ export function senseDetails(rawInput: string, prev: SessionState): SessionState
     mode: mode === 'unknown' ? prev.mode : mode,
     softFlags,
     safetyRisk,
+    ukTaxonomyL1: tax?.l1 ?? prev.ukTaxonomyL1 ?? '',
+    ukTaxonomyL2: tax?.l2 ?? prev.ukTaxonomyL2 ?? '',
+    ukTaxonomyPackId: tax?.packId ?? prev.ukTaxonomyPackId ?? '',
+    ukTaxonomyConfidence: tax?.confidence ?? prev.ukTaxonomyConfidence ?? 0,
   }
 }

@@ -1,0 +1,233 @@
+{
+  "meta": {
+    "ticket": "T4",
+    "n_target": 32,
+    "description": "LAUK-derived + paraphrases for style-on vs style-off interleaving"
+  },
+  "queries": [
+    {
+      "id": "deposit-reposit",
+      "intent": "procedure",
+      "abPrimaryMetric": "guidance_step_engagement",
+      "query": "I've recently moved out of a room in a house share because the landlord is selling. AST says deposit protected with mydeposits but it wasn't. Landlord claims Reposit. Am I entitled to deposit and 3x compensation?",
+      "relevant": ["hous-deposit-schemes", "hous-deposit-claims", "hous-reposit-alt", "hous-ast-basics"]
+    },
+    {
+      "id": "deposit-weight-floor",
+      "intent": "particular_resource",
+      "abPrimaryMetric": "precision_at_k",
+      "query": "England. Landlord claiming entire £2500 deposit saying excess weight damaged the floor. Disputed with DPS. Can they keep the whole deposit?",
+      "relevant": ["hous-deposit-schemes", "hous-deposit-claims"]
+    },
+    {
+      "id": "s21-fake-cleaning",
+      "intent": "procedure",
+      "abPrimaryMetric": "guidance_step_engagement",
+      "query": "I was given a section 21 after a small rent increase. Deposit in mydeposits. Landlord claimed fake cleaning invoice. DPS adjudication — what next?",
+      "relevant": ["hous-s21-possession", "hous-deposit-schemes", "hous-deposit-claims"]
+    },
+    {
+      "id": "sacked-still-working",
+      "intent": "procedure",
+      "abPrimaryMetric": "guidance_step_engagement",
+      "query": "I think I was made redundant but nobody properly told me, and I've kept working from home. Unfair dismissal / unpaid wages — should I contact ACAS?",
+      "relevant": ["emp-unfair-dismissal", "emp-redundancy", "emp-wages", "emp-tribunal", "emp-notice"]
+    },
+    {
+      "id": "force-resignation",
+      "intent": "characterization",
+      "abPrimaryMetric": "frame_confirm_rate",
+      "query": "England. My employer is trying to force me to resign. What counts as constructive dismissal?",
+      "relevant": ["emp-constructive", "emp-unfair-dismissal", "emp-tribunal"]
+    },
+    {
+      "id": "pregnant-redundancy",
+      "intent": "procedure",
+      "abPrimaryMetric": "guidance_step_engagement",
+      "query": "Redundancy extended to October. Employer wants to retain me but I'm 15 weeks pregnant and want the redundancy package. Can they withdraw it?",
+      "relevant": ["emp-pregnancy", "emp-redundancy", "emp-unfair-dismissal"]
+    },
+    {
+      "id": "mortgage-repossess",
+      "intent": "remedy_outcome",
+      "abPrimaryMetric": "task_completion",
+      "query": "Bank threatening to repossess my home over a mortgage shortfall but systems block payment. How do I stop repossession in England?",
+      "relevant": ["debt-mortgage-possession", "debt-breathing-space"]
+    },
+    {
+      "id": "flatmate-rent",
+      "intent": "procedure",
+      "abPrimaryMetric": "guidance_step_engagement",
+      "query": "Flatmate not paying his share of the rent. We're both on the tenancy. Am I stuck liable for his share?",
+      "relevant": ["hous-joint-tenancy", "hous-ast-basics"]
+    },
+    {
+      "id": "minor-trust-fund",
+      "intent": "procedure",
+      "abPrimaryMetric": "guidance_step_engagement",
+      "query": "england 17M - can parents take my child trust fund money?",
+      "relevant": ["fam-ctf"]
+    },
+    {
+      "id": "ebike-police",
+      "intent": "procedure",
+      "abPrimaryMetric": "guidance_step_engagement",
+      "query": "Police confiscated my e-bike which I believe is perfectly legal. How do I get it back?",
+      "relevant": ["crime-police-property", "crime-eapc"]
+    },
+    {
+      "id": "police-nfa-photos",
+      "intent": "procedure",
+      "abPrimaryMetric": "guidance_step_engagement",
+      "query": "Police have notified me that they are taking no further action against the man who was taking photos of me and my daughters on the beach.",
+      "relevant": ["crime-nfa-victims"]
+    },
+    {
+      "id": "neighbour-parking",
+      "intent": "characterization",
+      "abPrimaryMetric": "frame_confirm_rate",
+      "query": "Girlfriend's neighbour keeps leaving no parking stickers on my car",
+      "relevant": ["gen-neighbours"]
+    },
+    {
+      "id": "parents-house-wife",
+      "intent": "characterization",
+      "abPrimaryMetric": "frame_confirm_rate",
+      "query": "Would my wife have a claim to my parents house? We are separating after 14 years with two children.",
+      "relevant": ["fam-divorce-finances", "fam-inheritance", "fam-child-arrangements"]
+    },
+    {
+      "id": "overtime-unpaid",
+      "intent": "procedure",
+      "abPrimaryMetric": "guidance_step_engagement",
+      "query": "Employer requiring us to work beyond contractual hours but isn't paying overtime",
+      "relevant": ["emp-wages", "emp-zero-hours", "emp-tribunal"]
+    },
+    {
+      "id": "flatmate-rent-manchester",
+      "intent": "procedure",
+      "abPrimaryMetric": "guidance_step_engagement",
+      "query": "Flatmate 29m not paying rent in Manchester. Landlord may send rent arrears letter. Both on tenancy.",
+      "relevant": ["hous-joint-tenancy", "hous-ast-basics"]
+    },
+    {
+      "id": "pregnant-redundancy-v2",
+      "intent": "procedure",
+      "abPrimaryMetric": "guidance_step_engagement",
+      "query": "I'm 15 weeks pregnant and want to take the £50–60k redundancy package. Can employer withdraw redundancy?",
+      "relevant": ["emp-pregnancy", "emp-redundancy"]
+    },
+    {
+      "id": "deposit-unprotected-v2",
+      "intent": "particular_resource",
+      "abPrimaryMetric": "precision_at_k",
+      "query": "Where do I claim if my landlord never protected my tenancy deposit with an authorised scheme?",
+      "relevant": ["hous-deposit-schemes", "hous-deposit-claims"]
+    },
+    {
+      "id": "s21-process",
+      "intent": "particular_resource",
+      "abPrimaryMetric": "precision_at_k",
+      "query": "What is a section 21 notice seeking possession under the Housing Act 1988?",
+      "relevant": ["hous-s21-possession", "hous-ast-basics"]
+    },
+    {
+      "id": "constructive-v2",
+      "intent": "characterization",
+      "abPrimaryMetric": "frame_confirm_rate",
+      "query": "Does cutting my hours to force me to quit count as constructive unfair dismissal?",
+      "relevant": ["emp-constructive", "emp-unfair-dismissal"]
+    },
+    {
+      "id": "ilr-character",
+      "intent": "procedure",
+      "abPrimaryMetric": "guidance_step_engagement",
+      "query": "Home Office refused my ILR because of an old parking ticket / character. What can I do?",
+      "relevant": ["imm-ilr"]
+    },
+    {
+      "id": "spouse-visa-delay",
+      "intent": "particular_resource",
+      "abPrimaryMetric": "precision_at_k",
+      "query": "Spouse visa stuck 8 months at Home Office — how to chase processing delays?",
+      "relevant": ["imm-spouse"]
+    },
+    {
+      "id": "bailiff-visit",
+      "intent": "procedure",
+      "abPrimaryMetric": "guidance_step_engagement",
+      "query": "Bailiff coming about a debt — what are my rights and breathing space options?",
+      "relevant": ["debt-bailiffs", "debt-breathing-space", "debt-ccj"]
+    },
+    {
+      "id": "mould-disrepair",
+      "intent": "procedure",
+      "abPrimaryMetric": "guidance_step_engagement",
+      "query": "Landlord ignores mould and damp in my rented flat. What repair duties apply?",
+      "relevant": ["hous-disrepair"]
+    },
+    {
+      "id": "faulty-car",
+      "intent": "remedy_outcome",
+      "abPrimaryMetric": "task_completion",
+      "query": "Garage sold me a faulty car that broke down — want refund under consumer rights",
+      "relevant": ["cons-faulty-goods", "cons-chargeback"]
+    },
+    {
+      "id": "ctf-v2",
+      "intent": "characterization",
+      "abPrimaryMetric": "frame_confirm_rate",
+      "query": "Parents say they will use my Child Trust Fund CTF before I turn 18",
+      "relevant": ["fam-ctf"]
+    },
+    {
+      "id": "inheritance-sibling",
+      "intent": "characterization",
+      "abPrimaryMetric": "frame_confirm_rate",
+      "query": "Parents died; brother says the house is his. Can I claim a share of the estate / inheritance?",
+      "relevant": ["fam-inheritance"]
+    },
+    {
+      "id": "eapc-rules",
+      "intent": "particular_resource",
+      "abPrimaryMetric": "precision_at_k",
+      "query": "What makes an e-bike an electrically assisted pedal cycle EAPC that police should not seize?",
+      "relevant": ["crime-eapc", "crime-police-property"]
+    },
+    {
+      "id": "acas-first-step",
+      "intent": "particular_resource",
+      "abPrimaryMetric": "precision_at_k",
+      "query": "How do I start ACAS early conciliation before an employment tribunal claim?",
+      "relevant": ["emp-tribunal", "emp-unfair-dismissal"]
+    },
+    {
+      "id": "mortgage-shortfall-v2",
+      "intent": "remedy_outcome",
+      "abPrimaryMetric": "task_completion",
+      "query": "Lender started mortgage possession claim after shortfall — urgent help England",
+      "relevant": ["debt-mortgage-possession"]
+    },
+    {
+      "id": "joint-liability-v2",
+      "intent": "characterization",
+      "abPrimaryMetric": "frame_confirm_rate",
+      "query": "Are joint tenants each liable for the whole rent if a housemate stops paying?",
+      "relevant": ["hous-joint-tenancy"]
+    },
+    {
+      "id": "section-8-arrears",
+      "intent": "procedure",
+      "abPrimaryMetric": "guidance_step_engagement",
+      "query": "Got a section 8 notice for rent arrears — what happens next?",
+      "relevant": ["hous-section-8", "hous-s21-possession"]
+    },
+    {
+      "id": "discrimination-work",
+      "intent": "procedure",
+      "abPrimaryMetric": "guidance_step_engagement",
+      "query": "Workplace discrimination and harassment — Equality Act and tribunal?",
+      "relevant": ["emp-discrimination", "emp-tribunal"]
+    }
+  ]
+}

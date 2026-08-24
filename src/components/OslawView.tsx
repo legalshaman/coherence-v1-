@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { SessionState } from '../types'
 import type { LegalFrame } from '../lib/frames'
 import { matchOslawCourse, type OslawCourse } from '../lib/wiki'
 import { enhanceRightsSummaryWithLlm } from '../lib/oslawSummary'
 import type { RightsSummary } from '../lib/oslawRights'
 import { buildAnswerPackage, type AnswerPackage } from '../lib/answerPackage'
+import { runOslawPreflight, type PreflightIssue } from '../lib/oslawPreflight'
+import { logSearchEvent } from '../lib/searchAnalytics'
 import './OslawView.css'
 
 interface Props {
@@ -14,7 +16,13 @@ interface Props {
   onFindHelp: () => void
 }
 
-function AnswerPackBlock({ pack }: { pack: AnswerPackage }) {
+function AnswerPackBlock({
+  pack,
+  onClickResult,
+}: {
+  pack: AnswerPackage
+  onClickResult?: (id: string, step?: boolean) => void
+}) {
   return (
     <section className="oslaw__answer-pack" aria-label="Structured recommendation">
       <h2 className="oslaw__rights-title">Answer</h2>
@@ -30,7 +38,13 @@ function AnswerPackBlock({ pack }: { pack: AnswerPackage }) {
           {pack.bullets.map((b, i) => (
             <li key={`${i}-${b.sourceUrl}`}>
               <span>{b.text}</span>
-              <a className="oslaw__rights-cite" href={b.sourceUrl} target="_blank" rel="noreferrer">
+              <a
+                className="oslaw__rights-cite"
+                href={b.sourceUrl}
+                target="_blank"
+                rel="noreferrer"
+                onClick={() => onClickResult?.(b.sourceUrl, true)}
+              >
                 {b.sourceTitle} →
               </a>
             </li>
@@ -55,7 +69,13 @@ function AnswerPackBlock({ pack }: { pack: AnswerPackage }) {
             <span>
               <strong>{h.title}</strong> — {h.blurb}
             </span>
-            <a className="oslaw__rights-cite" href={h.url} target="_blank" rel="noreferrer">
+            <a
+              className="oslaw__rights-cite"
+              href={h.url}
+              target="_blank"
+              rel="noreferrer"
+              onClick={() => onClickResult?.(h.url)}
+            >
               Open →
             </a>
           </li>
@@ -75,7 +95,13 @@ function AnswerPackBlock({ pack }: { pack: AnswerPackage }) {
               <span>
                 {f.name} — {f.note}
               </span>
-              <a className="oslaw__rights-cite" href={f.directoryUrl} target="_blank" rel="noreferrer">
+              <a
+                className="oslaw__rights-cite"
+                href={f.directoryUrl}
+                target="_blank"
+                rel="noreferrer"
+                onClick={() => onClickResult?.(f.directoryUrl)}
+              >
                 Directory →
               </a>
             </li>
@@ -87,7 +113,12 @@ function AnswerPackBlock({ pack }: { pack: AnswerPackage }) {
       <ul>
         {pack.sources.map((s) => (
           <li key={s.url + s.title}>
-            <a href={s.url} target="_blank" rel="noreferrer">
+            <a
+              href={s.url}
+              target="_blank"
+              rel="noreferrer"
+              onClick={() => onClickResult?.(s.url, true)}
+            >
               {s.title}
             </a>
             <span className="oslaw__related-kind">{s.kind}</span>
@@ -104,30 +135,67 @@ export function OslawView({ session, frames = [], onBack, onFindHelp }: Props) {
   const [rights, setRights] = useState<RightsSummary | null>(null)
   const [loading, setLoading] = useState(true)
   const [sharpening, setSharpening] = useState(false)
-  const answerPack: AnswerPackage = useMemo(
+  const [displayPack, setDisplayPack] = useState<AnswerPackage | null>(null)
+  const [preflightIssues, setPreflightIssues] = useState<PreflightIssue[]>([])
+  const mountedAt = useRef(Date.now())
+  const basePack: AnswerPackage = useMemo(
     () => buildAnswerPackage(session, frames),
     [session, frames],
   )
+  const answerPack = displayPack || basePack
   const showAnswerPack = Boolean(answerPack.matchedTopicId && answerPack.bullets.length)
 
   useEffect(() => {
     let cancelled = false
+    const abort = new AbortController()
     setLoading(true)
     setRights(null)
+    setDisplayPack(null)
+    setPreflightIssues([])
+    mountedAt.current = Date.now()
     void (async () => {
       const next = await matchOslawCourse(session, frames)
       if (cancelled) return
-      setCourse(next)
-      setRights(next?.rights ?? null)
+
+      const preflight = await runOslawPreflight(
+        session,
+        frames,
+        basePack,
+        next,
+        abort.signal,
+      )
+      if (cancelled) return
+
+      setDisplayPack(preflight.pack)
+      setPreflightIssues(preflight.issues)
+      setCourse(preflight.course)
+      setRights(preflight.course?.rights ?? null)
       setLoading(false)
 
-      if (!next?.sourceSnippets.length) return
+      const resultIds = [
+        ...(preflight.course ? [preflight.course.pathwayId] : []),
+        ...preflight.pack.wikiPages.map((w) => w.path),
+        ...preflight.pack.freeHelp.map((h) => h.url),
+      ]
+      logSearchEvent(session, {
+        view: 'oslaw',
+        type: 'impression',
+        resultIds,
+        meta: {
+          primaryMetric: session.abPrimaryMetric,
+          pathway: preflight.course?.title || '',
+          preflightOk: preflight.ok,
+          preflightCodes: preflight.issues.map((i) => i.code).join(','),
+        },
+      })
+
+      if (!preflight.course?.sourceSnippets.length) return
       setSharpening(true)
       const enhanced = await enhanceRightsSummaryWithLlm(
         session,
-        next.title,
-        next.rights,
-        next.sourceSnippets,
+        preflight.course.title,
+        preflight.course.rights,
+        preflight.course.sourceSnippets,
       )
       if (cancelled) return
       if (enhanced) setRights(enhanced)
@@ -135,8 +203,26 @@ export function OslawView({ session, frames = [], onBack, onFindHelp }: Props) {
     })()
     return () => {
       cancelled = true
+      abort.abort()
+      const dwellMs = Date.now() - mountedAt.current
+      if (dwellMs >= 800) {
+        logSearchEvent(session, {
+          view: 'oslaw',
+          type: 'dwell',
+          dwellMs,
+        })
+      }
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session, frames])
+
+  function logClick(resultId: string, step = false) {
+    logSearchEvent(session, {
+      view: 'oslaw',
+      type: step ? 'step_click' : 'click',
+      resultId,
+    })
+  }
 
   return (
     <div className="oslaw">
@@ -151,6 +237,22 @@ export function OslawView({ session, frames = [], onBack, onFindHelp }: Props) {
             Structured answer from curated wiki + primary law (where we have a spine), then free help —
             not legal advice.
           </p>
+          {session.authorityHits?.length ? (
+            <ul className="oslaw__wiki-list" aria-label="Trusted authority and firm cites">
+              {session.authorityHits.slice(0, 6).map((h) => (
+                <li key={h.id}>
+                  <span className="oslaw__wiki-tier">
+                    {h.kind === 'law_firm' || h.tier === 'firm'
+                      ? `firm · ${h.firm || 'commentary'}`
+                      : h.tier}
+                  </span>{' '}
+                  <a href={h.url} target="_blank" rel="noreferrer">
+                    {h.title}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          ) : null}
         </div>
       </header>
 
@@ -165,7 +267,13 @@ export function OslawView({ session, frames = [], onBack, onFindHelp }: Props) {
 
       {!loading && showAnswerPack && !course && (
         <div className="oslaw__body">
-          <AnswerPackBlock pack={answerPack} />
+          {preflightIssues.some((i) => i.severity === 'block-pathway') && (
+            <p className="oslaw__disclaimer">
+              A mismatched wiki pathway was withheld after a pre-display quality check. Showing the
+              curated answer pack only.
+            </p>
+          )}
+          <AnswerPackBlock pack={answerPack} onClickResult={logClick} />
           <div className="oslaw__actions">
             <button type="button" className="oslaw__btn oslaw__btn--primary" onClick={onFindHelp}>
               Find people to help
@@ -201,6 +309,7 @@ export function OslawView({ session, frames = [], onBack, onFindHelp }: Props) {
                   href={tool.url}
                   target="_blank"
                   rel="noreferrer"
+                  onClick={() => logClick(tool.id, true)}
                 >
                   <span className="oslaw__tool-title">{tool.title}</span>
                   <span className="oslaw__tool-detail">{tool.detail}</span>
@@ -210,7 +319,7 @@ export function OslawView({ session, frames = [], onBack, onFindHelp }: Props) {
             </section>
           )}
 
-          {showAnswerPack && <AnswerPackBlock pack={answerPack} />}
+          {showAnswerPack && <AnswerPackBlock pack={answerPack} onClickResult={logClick} />}
           <section className="oslaw__rights" aria-live="polite">
             <div className="oslaw__rights-head">
               <h2 className="oslaw__rights-title">

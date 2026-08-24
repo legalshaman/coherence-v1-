@@ -1,5 +1,7 @@
 import type { MatterType, Mode, SessionState } from '../types'
 import { maximiseLocalCoherence, type WikiCandidate } from './coherence'
+import { buildRetrievalText } from './retrievalText'
+import { classifyUkTaxonomy, type UkTaxonomyHit } from './ukTaxonomy'
 
 export interface LegalFrame {
   id: string
@@ -12,22 +14,81 @@ export interface LegalFrame {
 }
 
 function textBlob(session: SessionState): string {
-  return [
-    ...session.rawInputs,
-    session.whatHappened,
-    session.howCaused,
-    session.goal,
-    ...session.events.map((e) => e.label),
-    ...session.softFlags,
-  ]
-    .join(' ')
-    .toLowerCase()
+  return buildRetrievalText(session)
+}
+
+function sessionTaxonomy(session: SessionState, t: string): UkTaxonomyHit | null {
+  if (session.ukTaxonomyPackId && session.ukTaxonomyL2) {
+    const live = classifyUkTaxonomy(t)
+    if (live && live.confidence >= (session.ukTaxonomyConfidence || 0)) return live
+  }
+  return classifyUkTaxonomy(t)
+}
+
+function applyMatterPackFrames(
+  add: (id: string, label: string, why: string, score: number) => void,
+  tax: UkTaxonomyHit,
+) {
+  switch (tax.packId) {
+    case 'mortgage_possession':
+      add(
+        'debt-mortgage-possession',
+        'Mortgage possession / repossession risk',
+        'Lender repossession or mortgage shortfall language — urgent secured-debt pathways.',
+        94,
+      )
+      break
+    case 'police_property_seizure':
+      add(
+        'crime-property-seizure',
+        'Police property seizure / return',
+        'Police confiscated or retained property; challenge / return paperwork may be needed.',
+        94,
+      )
+      add('crime-police', 'Police powers / process', 'Police involvement is central to the story.', 80)
+      break
+    case 'joint_tenancy_liability':
+      add(
+        'hous-joint-liability',
+        'Joint tenancy / shared rent liability',
+        'Flatmate or joint tenants on the same tenancy — liability for the whole rent may be the core issue.',
+        93,
+      )
+      break
+    case 'trusts_ctf':
+      add(
+        'fam-trusts-ctf',
+        'Child Trust Fund / trust money',
+        'CTF or trust fund control dispute — private-client framing, not general advice only.',
+        92,
+      )
+      break
+    case 'inheritance_succession':
+      add(
+        'fam-inheritance',
+        'Inheritance / estate claim',
+        'Parents’ estate, probate, or sibling claim over a house / share.',
+        92,
+      )
+      break
+    case 'pregnancy_redundancy':
+      add(
+        'emp-pregnancy',
+        'Pregnancy / maternity & redundancy',
+        'Pregnancy or maternity overlapping redundancy or dismissal needs dedicated framing.',
+        94,
+      )
+      break
+    default:
+      break
+  }
 }
 
 /** Propose 2–3 competing legal frames (triage hypotheses — not advice). */
 export function proposeLegalFrames(session: SessionState, limit = 3): LegalFrame[] {
   const t = textBlob(session)
   const matter: MatterType = session.matterType
+  const tax = sessionTaxonomy(session, t)
   const frames: LegalFrame[] = []
 
   const add = (id: string, label: string, why: string, score: number) => {
@@ -35,11 +96,26 @@ export function proposeLegalFrames(session: SessionState, limit = 3): LegalFrame
     frames.push({ id, label, why, score })
   }
 
+  // Private parking / PCN — before consumer "car" heuristics (car park ≠ used car).
+  if (
+    /\b(parking (?:fine|ticket|charge|app|company)|car\s*park|pcn|popla|private parking)\b/.test(t)
+  ) {
+    add(
+      'cons-parking',
+      'Parking charge / ticket appeal',
+      'Private car park or parking charge / PCN appeal features in the account.',
+      92,
+    )
+  }
+
+  if (tax && tax.confidence >= 0.8) {
+    applyMatterPackFrames(add, tax)
+  }
+
   const immKw =
     /\bilr\b|visa|home office|asylum|deport|immigration|indefinite leave|settled status|leave to remain/.test(
       t,
     )
-  // Immigration only when matter says so, or unknown with clear imm keywords (not bare "refused")
   const useImm = matter === 'immigration' || (matter === 'unknown' && immKw)
 
   if (useImm) {
@@ -109,12 +185,23 @@ export function proposeLegalFrames(session: SessionState, limit = 3): LegalFrame
     }
   } else if (
     matter === 'housing' ||
-    /landlord|tenant|evict|mould|section\s*21|disrepair|tenancy|\brents?\b/.test(t)
+    tax?.l1 === 'property' ||
+    /landlord|tenant|evict|mould|section\s*21|disrepair|tenancy|\brents?\b|flatmate|housemate/.test(t)
   ) {
+    if (
+      /flatmate|housemate|joint\s+tenant|both\s+on\s+the\s+tenancy|jointly\s+liable/.test(t) ||
+      tax?.packId === 'joint_tenancy_liability'
+    ) {
+      add(
+        'hous-joint-liability',
+        'Joint tenancy / shared rent liability',
+        'Flatmate or joint tenants — liability for the whole rent may be the core issue.',
+        93,
+      )
+    }
     if (/evict|lock(?:ed)?(?:\s+\w+){0,2}\s*out|possession|section\s*21|section\s*8|bailiff/.test(t)) {
       add('hous-possession', 'Possession / eviction risk', 'Eviction or lock-out language suggests possession urgency.', 88)
     }
-    // Word-bound repairs — bare "repair" is too broad; never match via other domains' vocabulary
     if (/disrepair|mould|mold|damp|\brepairs?\b|heating|leaking/.test(t)) {
       add('hous-disrepair', 'Disrepair / landlord duties', 'Housing conditions or landlord response feature in the account.', 84)
     }
@@ -127,8 +214,20 @@ export function proposeLegalFrames(session: SessionState, limit = 3): LegalFrame
     if (frames.length === 0) {
       add('hous-general', 'Housing / landlord–tenant', 'Matter typed as housing; frame will refine with more detail.', 60)
     }
-  } else if (matter === 'employment' || /employer|dismiss|fired|redundan|wages/.test(t)) {
-    if (/dismiss|fired|sacked|constructive/.test(t)) {
+  } else if (
+    matter === 'employment' ||
+    tax?.l1 === 'employment' ||
+    /employer|dismiss|fired|redundan|wages|pregnant|maternity/.test(t)
+  ) {
+    if (/pregnant|pregnancy|maternity/.test(t) || tax?.packId === 'pregnancy_redundancy') {
+      add(
+        'emp-pregnancy',
+        'Pregnancy / maternity & redundancy',
+        'Pregnancy or maternity overlapping job loss or redundancy.',
+        94,
+      )
+    }
+    if (/dismiss|fired|sacked|constructive|redundan/.test(t)) {
       add('emp-unfair', 'Unfair / wrongful dismissal', 'Job loss language may engage dismissal rights.', 86)
     }
     if (/wage|pay|holiday|contract|hours/.test(t)) {
@@ -143,7 +242,19 @@ export function proposeLegalFrames(session: SessionState, limit = 3): LegalFrame
     if (frames.length === 0) {
       add('emp-general', 'Employment rights', 'Matter typed as employment; frame will refine with more detail.', 60)
     }
-  } else if (matter === 'debt' || /debt|bailiff|ccj|creditor/.test(t)) {
+  } else if (
+    matter === 'debt' ||
+    tax?.l1 === 'debt_insolvency' ||
+    /debt|bailiff|ccj|creditor|mortgage|repossess/.test(t)
+  ) {
+    if (/\bmortgage\b|repossess/.test(t) || tax?.packId === 'mortgage_possession') {
+      add(
+        'debt-mortgage-possession',
+        'Mortgage possession / repossession risk',
+        'Lender repossession or mortgage shortfall language.',
+        94,
+      )
+    }
     if (/bailiff|enforcement|warrant|charging order/.test(t)) {
       add('debt-enforcement', 'Debt enforcement / bailiffs', 'Enforcement action is live or threatened.', 88)
     }
@@ -156,36 +267,86 @@ export function proposeLegalFrames(session: SessionState, limit = 3): LegalFrame
     if (frames.length === 0) {
       add('debt-general', 'Debt / money problems', 'Matter typed as debt; frame will refine with more detail.', 60)
     }
-  } else if (matter === 'family' || /divorce|custody|child arrangement|child contact|domestic|partner left/.test(t)) {
+  } else if (
+    matter === 'family' ||
+    tax?.l1 === 'private_client' ||
+    /divorce|custody|child arrangement|child contact|domestic|partner left|inherit|trust fund|\bctf\b|probate/.test(
+      t,
+    )
+  ) {
+    if (/child trust fund|\bctf\b|junior isa|trust fund/.test(t) || tax?.packId === 'trusts_ctf') {
+      add(
+        'fam-trusts-ctf',
+        'Child Trust Fund / trust money',
+        'CTF or trust fund control dispute.',
+        92,
+      )
+    }
+    if (
+      /inherit|probate|estate|intestat/.test(t) ||
+      tax?.packId === 'inheritance_succession' ||
+      (/parents?/.test(t) && /house|home|property/.test(t) && /share|claim|sibling|brother|sister/.test(t))
+    ) {
+      add(
+        'fam-inheritance',
+        'Inheritance / estate claim',
+        'Estate, probate, or family claim over property.',
+        92,
+      )
+    }
     if (/child|custody|contact|arrangement|care order/.test(t)) {
       add('fam-children', 'Children / arrangements', 'Child arrangements or care concerns are central.', 86)
     }
     if (/divorce|separat|finances|ancillary/.test(t)) {
       add('fam-divorce', 'Divorce / separation finances', 'Relationship breakdown and finances feature.', 80)
     }
-    if (/domestic|abuse|injunction|non-molestation|harass/.test(t)) {
+    if (/domestic\s*abuse|abuse|injunction|non-molestation|harass/.test(t)) {
       add('fam-domestic', 'Domestic abuse / protective orders', 'Safety and protective orders may be urgent.', 90)
     }
     if (frames.length === 0) {
       add('fam-general', 'Family law triage', 'Matter typed as family; frame will refine with more detail.', 60)
     }
   } else if (
+    matter === 'crime' ||
+    tax?.l1 === 'crime_public' ||
+    /police|arrest|criminal|offence|confiscat|seiz/.test(t)
+  ) {
+    if (
+      /confiscat|seiz|took my|get (it|them|my \w+) back/.test(t) ||
+      tax?.packId === 'police_property_seizure'
+    ) {
+      add(
+        'crime-property-seizure',
+        'Police property seizure / return',
+        'Police retained or confiscated property.',
+        94,
+      )
+    }
+    add('crime-police', 'Police powers / process', 'Police or criminal process features in the account.', 78)
+    if (frames.length === 0) {
+      add('crime-general', 'Crime / police triage', 'Matter typed as crime; frame will refine with more detail.', 60)
+    }
+  } else if (
     matter === 'consumer' ||
-    /refund|faulty|trader|warranty|guarantee|garage|washing machine|refuse to fix|\bcar\b|\bvehicle\b|dealer|fault codes?|\bbattery\b/.test(
+    /refund|faulty|trader|warranty|guarantee|garage|washing machine|refuse to fix|used car|bought .{0,20}(?:car|vehicle)|\bvehicle\b|dealer|fault codes?|\bbattery\b/.test(
       t,
     )
   ) {
-    if (/refund|cancel|return|chargeback/.test(t)) {
+    const parkingOnly =
+      /\b(parking (?:fine|ticket|charge|app|company)|car\s*park|pcn|popla)\b/.test(t) &&
+      !/\b(used car|bought .{0,20}(?:car|vehicle)|dealer|fault codes?|washing machine)\b/.test(t)
+    if (/refund|cancel|return|chargeback/.test(t) && !parkingOnly) {
       add('cons-refund', 'Refund / cancellation', 'Client wants money back or to cancel a contract.', 84)
     }
     if (
+      !parkingOnly &&
       /faulty|broken|not as described|guarantee|warranty|broke down|bad service|refuse to fix|fault codes?|\bbattery\b/.test(
         t,
       )
     ) {
       add('cons-faulty', 'Faulty goods / services', 'Quality or description problems with goods or services.', 82)
     }
-    if (/trader|scam|mis-sell|unfair term|dealer|garage/.test(t)) {
+    if (!parkingOnly && /trader|scam|mis-sell|unfair term|dealer|garage/.test(t)) {
       add('cons-trader', 'Trader / unfair practices', 'Trader conduct or unfair terms may need escalation pathways.', 76)
     }
     if (frames.length === 0) {
@@ -215,7 +376,6 @@ export function proposeCoherentFrames(
   limit = 3,
   candidates: WikiCandidate[] = [],
 ): LegalFrame[] {
-  // Over-propose then let local maximiser pick plural tops
   const proposed = proposeLegalFrames(session, Math.max(limit + 2, 5))
   return maximiseLocalCoherence(session, proposed, candidates, limit).frames
 }

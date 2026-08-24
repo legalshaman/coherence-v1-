@@ -6,12 +6,13 @@ import type { SessionState } from '../types'
 import type { LegalFrame } from './frames'
 import craSpine from '../data/primaryLaw/craGoodsRemedies.json'
 import { checkAnswerCitations, type CitationIssue } from './citationCheck'
+import { buildRetrievalText } from './retrievalText'
 
 export type AnswerBullet = {
   text: string
   sourceTitle: string
   sourceUrl: string
-  tier: 'areas' | 'reference' | 'primary-law' | 'trusted-guidance' | 'getting-help'
+  tier: 'areas' | 'reference' | 'primary-law' | 'trusted-guidance' | 'getting-help' | 'law-firm-commentary'
 }
 
 export type AnswerWikiLink = {
@@ -40,26 +41,27 @@ export type AnswerPackage = {
 }
 
 function blob(session: SessionState, frames: LegalFrame[]): string {
-  return [
-    ...session.rawInputs,
-    session.whatHappened,
-    session.howCaused,
-    session.goal,
-    session.matterType,
-    ...session.events.map((e) => `${e.label} ${e.rawSpan ?? ''}`),
-    ...frames.map((f) => f.id),
-  ]
-    .join(' ')
-    .toLowerCase()
+  return `${buildRetrievalText(session)} ${frames.map((f) => f.id).join(' ')}`.toLowerCase()
 }
 
 function isUsedCarReject(text: string, matter: string): boolean {
-  const car = /\bcar\b|vehicle|dealer|garage|mot\b|fault codes?|used car|motor\b/.test(text)
+  // "car park" / "parking" must not trigger the used-car CRA spine.
+  const parkingContext =
+    /\b(car\s*park|parking|pcn|parking (?:fine|ticket|charge|app)|popla|private parking)\b/i.test(
+      text,
+    )
+  if (parkingContext && !/\b(used car|bought .{0,20}car|dealer|garage|mot\b|fault codes?)\b/i.test(text)) {
+    return false
+  }
+  const car =
+    /\b(used car|bought .{0,24}(?:car|vehicle)|vehicle|dealer|garage|mot\b|fault codes?|motor vehicle)\b/i.test(
+      text,
+    ) || (/\bcar\b/i.test(text) && !/\bcar\s*park/i.test(text))
   const remedy =
     /reject|refund|repair|faulty|fault codes?|not fixed|still broken|consumer|warranty|trader/.test(
       text,
     )
-  return (matter === 'consumer' || car) && (car || remedy) && (car || matter === 'consumer')
+  return (matter === 'consumer' || car) && (car || remedy) && (car || matter === 'consumer') && car
 }
 
 function pickSections(text: string) {
@@ -84,6 +86,12 @@ function pickSections(text: string) {
   return sections.filter((s) => ids.has(s.id))
 }
 
+function isPrivateParkingCharge(text: string): boolean {
+  return /\b(parking (?:fine|ticket|charge|app|company)|car\s*park|pcn|popla|private parking|parking on private)\b/i.test(
+    text,
+  )
+}
+
 /**
  * Build AGENTS-shaped overview/recommendation for the session.
  * Firms are empty unless a 5+ firm-topic index is wired; free help always first.
@@ -94,12 +102,108 @@ export function buildAnswerPackage(
 ): AnswerPackage {
   const text = blob(session, frames)
   const carCase = isUsedCarReject(text, session.matterType)
+  const parkingCase = !carCase && isPrivateParkingCharge(text)
+
+  if (parkingCase) {
+    const officialHits = (session.authorityHits || []).filter(
+      (h) => h.kind !== 'law_firm' && h.tier !== 'firm',
+    )
+    const caAppeal =
+      'https://www.citizensadvice.org.uk/law-and-courts/parking-tickets/appealing-a-parking-ticket/'
+    const caWhen =
+      'https://www.citizensadvice.org.uk/law-and-courts/parking-tickets/when-to-appeal-a-parking-ticket/'
+    const govParking = 'https://www.gov.uk/parking-tickets'
+    const pack: AnswerPackage = {
+      answerOverview:
+        'For a charge from a private car park (not a council PCN), open guidance usually separates council Penalty Charge Notices from private parking charges. Check who issued the notice, keep evidence that machines/app failed, and use the operator’s appeal route then the independent appeal scheme (often POPLA or IAS) if you are still within time.',
+      bullets: [
+        {
+          text: 'Confirm whether the notice is a council Penalty Charge Notice (PCN) or a private parking charge from an operator — the appeal routes differ.',
+          sourceTitle: 'Citizens Advice — when to appeal a parking ticket',
+          sourceUrl: caWhen,
+          tier: 'trusted-guidance',
+        },
+        {
+          text: 'For many private operator charges, you can appeal to the company first, then (if rejected and the operator is in the BPA scheme) to POPLA — keep screenshots of broken machines or failed payment apps.',
+          sourceTitle: 'Citizens Advice — appealing a parking ticket',
+          sourceUrl: caAppeal,
+          tier: 'trusted-guidance',
+        },
+        {
+          text: 'GOV.UK covers council parking tickets / PCNs and how to challenge them — use it to cross-check whether your notice is a council PCN rather than a private charge.',
+          sourceTitle: 'GOV.UK — Parking tickets',
+          sourceUrl: govParking,
+          tier: 'trusted-guidance',
+        },
+      ],
+      wikiPages: [],
+      freeHelp: [
+        {
+          title: 'Citizens Advice — appealing a parking ticket',
+          url: caAppeal,
+          blurb: 'Council vs private parking charges and appeal pathways (incl. POPLA / IAS).',
+        },
+        {
+          title: 'Citizens Advice — when to appeal',
+          url: caWhen,
+          blurb: 'Common reasons a ticket should be cancelled, including private land terms.',
+        },
+        {
+          title: 'GOV.UK — Parking tickets',
+          url: govParking,
+          blurb: 'Official overview of council parking tickets / PCNs.',
+        },
+        ...officialHits.slice(0, 2).map((h) => ({
+          title: h.title,
+          url: h.url,
+          blurb: 'Matched UK guidance for your story.',
+        })),
+      ],
+      recommendedFirms: [],
+      sources: [
+        {
+          title: 'Citizens Advice — appealing a parking ticket',
+          url: caAppeal,
+          kind: 'trusted-guidance',
+        },
+        {
+          title: 'Citizens Advice — when to appeal a parking ticket',
+          url: caWhen,
+          kind: 'trusted-guidance',
+        },
+        {
+          title: 'GOV.UK — Parking tickets',
+          url: govParking,
+          kind: 'trusted-guidance',
+        },
+      ],
+      citation: { ok: true, issues: [] },
+      matchedTopicId: 'private-parking-charge',
+      policyNote:
+        'Signposting only. Private parking vs council PCN routes differ — verify the issuer on the notice.',
+    }
+    pack.citation = checkAnswerCitations(pack)
+    return pack
+  }
 
   if (!carCase) {
+    const firmHits = (session.authorityHits || []).filter(
+      (h) => h.kind === 'law_firm' || h.tier === 'firm',
+    )
+    const officialHits = (session.authorityHits || []).filter(
+      (h) => h.kind !== 'law_firm' && h.tier !== 'firm',
+    )
+    const firmBullets = firmHits.slice(0, 3).map((h) => ({
+      text: `Law firm commentary (${h.firm || 'UK firm'}): ${h.title.replace(/\s*\|\s*.*$/, '')}. Firm blogs explain topics — they are not official GOV.UK guidance and not advice on your case.`,
+      sourceTitle: `${h.firm || 'Law firm'} — ${h.title}`,
+      sourceUrl: h.url,
+      tier: 'law-firm-commentary' as const,
+    }))
     const empty: AnswerPackage = {
-      answerOverview:
-        'No curated primary-law remedy package matched yet for this story. Use free help and the matched wiki pathway, then verify any statute on legislation.gov.uk.',
-      bullets: [],
+      answerOverview: firmHits.length
+        ? `No curated primary-law remedy package matched yet. ${officialHits.length ? 'Official signposts are listed under free help / guidance. ' : ''}We can cite ${firmHits.length} law-firm explainer(s) below — commentary only, not a recommendation to instruct that firm.`
+        : 'No curated primary-law remedy package matched yet for this story. Use free help and the matched wiki pathway, then verify any statute on legislation.gov.uk.',
+      bullets: firmBullets,
       wikiPages: [],
       freeHelp: [
         {
@@ -107,14 +211,35 @@ export function buildAnswerPackage(
           url: 'https://www.citizensadvice.org.uk/get-advice/',
           blurb: 'Free guidance and local referral pathways.',
         },
+        ...officialHits.slice(0, 3).map((h) => ({
+          title: h.title,
+          url: h.url,
+          blurb: 'Trusted UK guidance (authority seed).',
+        })),
       ],
-      recommendedFirms: [],
-      sources: [],
+      recommendedFirms: firmHits.slice(0, 3).map((h) => ({
+        name: h.firm || 'UK law firm',
+        directoryUrl: h.url,
+        note: `Commentary article: ${h.title}. Not an endorsement — check SRA registration before instructing anyone.`,
+      })),
+      sources: [
+        ...officialHits.map((h) => ({
+          title: h.title,
+          url: h.url,
+          kind: 'trusted-guidance',
+        })),
+        ...firmHits.map((h) => ({
+          title: `${h.firm}: ${h.title}`,
+          url: h.url,
+          kind: 'law-firm-commentary',
+        })),
+      ],
       citation: { ok: true, issues: [] },
       matchedTopicId: null,
       policyNote:
-        'Policy: Areas → Reference → primary law → Getting Help → Directory last. Firms only after free help and 5+ topic index.',
+        'Policy: official guidance before firm blogs. Firm URLs are tertiary commentary cites — never primary law. Free help before instructing a firm.',
     }
+    empty.citation = checkAnswerCitations(empty)
     return empty
   }
 

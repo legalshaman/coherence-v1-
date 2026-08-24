@@ -38,6 +38,45 @@ export function openRouterConfig() {
  * @param {{ system: string; user: string; temperature?: number }} opts
  * @returns {Promise<string | null>}
  */
+export async function chatText({ system, user, temperature = 0.2 }) {
+  const { apiKey, model, siteUrl, siteName } = openRouterConfig()
+  if (!apiKey) return null
+
+  try {
+    const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+        'HTTP-Referer': siteUrl,
+        'X-Title': siteName,
+      },
+      body: JSON.stringify({
+        model,
+        temperature,
+        messages: [
+          { role: 'system', content: system },
+          { role: 'user', content: user },
+        ],
+      }),
+    })
+
+    const data = await res.json()
+    if (!res.ok) {
+      console.warn('OpenRouter:', data.error?.message || res.statusText)
+      return null
+    }
+    return data.choices?.[0]?.message?.content ?? null
+  } catch (err) {
+    console.warn('OpenRouter error:', err.message)
+    return null
+  }
+}
+
+/**
+ * @param {{ system: string; user: string; temperature?: number }} opts
+ * @returns {Promise<string | null>}
+ */
 export async function chatJson({ system, user, temperature = 0.25 }) {
   const { apiKey, model, siteUrl, siteName } = openRouterConfig()
   if (!apiKey) return null
