@@ -15,7 +15,7 @@ import { OslawView } from './components/OslawView'
 import { SraOrganisationView } from './components/SraOrganisationView'
 import { createInitialSession, senseDetails } from './lib/sense'
 import { summariseToLabel } from './lib/timelineExtract'
-import { nextPrompt } from './lib/questions'
+import { matterClassifierPrompt, nextPrompt } from './lib/questions'
 import { predictiveOptions } from './lib/options'
 import { computeProgress, computeServiceConfidence } from './lib/slots'
 import { isBriefReady } from './lib/brief'
@@ -27,6 +27,7 @@ import type { Mode, Party, Prompt, SessionState, TimelineEvent } from './types'
 import './App.css'
 
 type View = 'intake' | 'services' | 'notes' | 'oslaw' | 'lawyer-login' | 'lawyer-portal' | 'sra-org'
+type SearchDestination = 'services' | 'oslaw'
 
 function uid() {
   return Math.random().toString(36).slice(2, 10)
@@ -168,12 +169,19 @@ function applyGapAnswer(promptId: string, value: string, next: SessionState): Se
         ...next,
         events: pushEvent(next.events, summariseToLabel(v), v),
       }
-    case 'matter': {
+    case 'matter':
+    case 'matter_for_services': {
       if (/immig|ilr|visa/.test(lower)) return { ...next, matterType: 'immigration' }
       if (/injur|accident|pi/.test(lower)) return { ...next, matterType: 'personal_injury' }
-      if (/hous|landlord|rent|evict/.test(lower)) return { ...next, matterType: 'housing' }
-      if (/convey|buy|sell|purchase/.test(lower)) return { ...next, matterType: 'conveyancing', mode: 'browse' }
-      if (/employ|job/.test(lower)) return { ...next, matterType: 'employment' }
+      if (/hous|landlord|rent|evict|neighbour|neighbor/.test(lower)) return { ...next, matterType: 'housing' }
+      if (/convey|buy|sell|purchase|home/.test(lower) && /convey|home|flat|house/.test(lower))
+        return { ...next, matterType: 'conveyancing', mode: 'browse' }
+      if (/employ|job|workplace|holiday|manager|shift/.test(lower)) return { ...next, matterType: 'employment' }
+      if (/debt|bailiff|ccj/.test(lower)) return { ...next, matterType: 'debt' }
+      if (/insur|medical funding|ticket|festival|refund|trader|consumer|disability|access|wheelchair/.test(lower))
+        return { ...next, matterType: 'consumer' }
+      if (/family|child|divorce|domestic/.test(lower)) return { ...next, matterType: 'family' }
+      if (/crime|police|arrest/.test(lower)) return { ...next, matterType: 'crime' }
       return { ...next, matterType: 'other' }
     }
     case 'safety':
@@ -214,6 +222,7 @@ export default function App() {
   const [notesAutoDownload, setNotesAutoDownload] = useState(false)
   const [lawyer, setLawyer] = useState<LawyerSession | null>(() => loadLawyerSession())
   const [selectedSraId, setSelectedSraId] = useState<string | null>(null)
+  const [resumeSearchAfterMatter, setResumeSearchAfterMatter] = useState<SearchDestination | null>(null)
 
   const heuristicPrompt = useMemo(() => nextPrompt(session), [session])
   const [prompt, setPrompt] = useState<Prompt>(heuristicPrompt)
@@ -284,24 +293,51 @@ export default function App() {
 
   function handleAnswer(value: string) {
     setAddingDetail(false)
-    setSession((prev) => {
-      let next = senseDetails(value, prev)
-      next = applyGapAnswer(prompt.id, value, next)
-      if (prompt.id === 'goal' || prompt.id === 'gap_goal' || prompt.id === 'constraint_goal') {
-        next = { ...next, goal: next.goal || value.trim() }
+    const answeredId = prompt.id
+    let next = senseDetails(value, session)
+    next = applyGapAnswer(answeredId, value, next)
+    if (answeredId === 'goal' || answeredId === 'gap_goal' || answeredId === 'constraint_goal') {
+      next = { ...next, goal: next.goal || value.trim() }
+    }
+    next = {
+      ...next,
+      answeredPromptIds: Array.from(new Set([...next.answeredPromptIds, answeredId])),
+    }
+    setSession(next)
+    setPrompt(nextPrompt(next))
+
+    if (
+      (answeredId === 'matter' || answeredId === 'matter_for_services') &&
+      resumeSearchAfterMatter
+    ) {
+      const dest = resumeSearchAfterMatter
+      setResumeSearchAfterMatter(null)
+      if (next.matterType !== 'unknown') {
+        setView(dest)
       }
-      // Leaving complete: mark complete answered so a free-text "add detail" can reopen gaps via new input
-      next = {
-        ...next,
-        answeredPromptIds: Array.from(new Set([...next.answeredPromptIds, prompt.id])),
-      }
-      return next
-    })
+    }
   }
 
   function openNotes(download = false) {
     setNotesAutoDownload(download)
     setView('notes')
+  }
+
+  function requestSearch(destination: SearchDestination) {
+    if (
+      session.matterType === 'unknown' &&
+      !session.answeredPromptIds.includes('matter_for_services')
+    ) {
+      setResumeSearchAfterMatter(destination)
+      setView('intake')
+      setPrompt(
+        session.answeredPromptIds.includes('matter')
+          ? matterClassifierPrompt(session, 'matter_for_services')
+          : matterClassifierPrompt(session, 'matter'),
+      )
+      return
+    }
+    setView(destination)
   }
 
   function chooseMode(mode: Mode) {
@@ -380,7 +416,7 @@ export default function App() {
         session={session}
         frames={frames}
         onBack={() => setView('intake')}
-        onFindHelp={() => setView('services')}
+        onFindHelp={() => requestSearch('services')}
       />
     )
   }
@@ -485,8 +521,8 @@ export default function App() {
           <ClosingNextSteps
             servicesReady={servicesReady}
             preferOslaw={session.mode === 'research'}
-            onOslaw={() => setView('oslaw')}
-            onFindHelp={() => setView('services')}
+            onOslaw={() => requestSearch('oslaw')}
+            onFindHelp={() => requestSearch('services')}
             onDownloadNotes={() => openNotes(true)}
             onAddDetail={() => setAddingDetail(true)}
           />
@@ -519,7 +555,7 @@ export default function App() {
         notesVisible={notesVisible}
         notesReady={notesReady}
         closing={closing || prompt.id === 'complete'}
-        onShowServices={() => setView('services')}
+        onShowServices={() => requestSearch('services')}
         onShowNotes={() => openNotes(false)}
       />
     </div>
