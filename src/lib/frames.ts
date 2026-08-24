@@ -217,7 +217,15 @@ export function proposeLegalFrames(session: SessionState, limit = 3): LegalFrame
   } else if (
     matter === 'employment' ||
     tax?.l1 === 'employment' ||
-    /employer|dismiss|fired|redundan|wages|pregnant|maternity/.test(t)
+    ((/\b(dismiss|fired|sacked|redundan|unfair dismiss|constructive dismiss|unpaid wages|holiday (?:hours|pay)|employment tribunal|acas)\b/i.test(
+      t,
+    ) ||
+      (/\b(manager|supervisor|boss|line manager)\b/i.test(t) &&
+        /\b(holiday|shift|hours|appointment|drinking water|wage|pay)\b/i.test(t))) &&
+      !(
+        /\b(insurer|insurance (?:company|claim|policy)|festival|day ticket|wheelchair|airport)\b/i.test(t) &&
+        !/\b(dismiss|sacked|fired|redundan|holiday hours|holiday pay)\b/i.test(t)
+      ))
   ) {
     if (/pregnant|pregnancy|maternity/.test(t) || tax?.packId === 'pregnancy_redundancy') {
       add(
@@ -230,8 +238,13 @@ export function proposeLegalFrames(session: SessionState, limit = 3): LegalFrame
     if (/dismiss|fired|sacked|constructive|redundan/.test(t)) {
       add('emp-unfair', 'Unfair / wrongful dismissal', 'Job loss language may engage dismissal rights.', 86)
     }
-    if (/wage|pay|holiday|contract|hours/.test(t)) {
-      add('emp-wages', 'Pay / contract issues', 'Wages or contract problems can sit alongside dismissal.', 78)
+    if (/wage|pay|holiday|contract|hours|shift|appointment|drinking water/.test(t)) {
+      add(
+        'emp-wages',
+        'Pay / contract / workplace conditions',
+        'Pay, hours, leave or workplace conditions feature in the account.',
+        78,
+      )
     }
     if (/discriminat|harass|bully|whistle/.test(t)) {
       add('emp-discrim', 'Workplace discrimination / harassment', 'Equality or harassment issues may need early specialist framing.', 80)
@@ -328,13 +341,43 @@ export function proposeLegalFrames(session: SessionState, limit = 3): LegalFrame
     }
   } else if (
     matter === 'consumer' ||
-    /refund|faulty|trader|warranty|guarantee|garage|washing machine|refuse to fix|used car|bought .{0,20}(?:car|vehicle)|\bvehicle\b|dealer|fault codes?|\bbattery\b/.test(
+    /refund|faulty|trader|warranty|guarantee|garage|washing machine|refuse to fix|used car|bought .{0,20}(?:car|vehicle)|\bvehicle\b|dealer|fault codes?|\bbattery\b|insurer|insurance|festival|day ticket|wheelchair|airport/.test(
       t,
     )
   ) {
     const parkingOnly =
       /\b(parking (?:fine|ticket|charge|app|company)|car\s*park|pcn|popla)\b/.test(t) &&
       !/\b(used car|bought .{0,20}(?:car|vehicle)|dealer|fault codes?|washing machine)\b/.test(t)
+    if (
+      /\b(insurer|insurance (?:company|claim|policy)|private medical)\b/i.test(t) ||
+      (/\b(insurance|policy)\b/i.test(t) && /\b(operation|hospital|won'?t pay|approved|cover)\b/i.test(t))
+    ) {
+      add(
+        'cons-insurance',
+        'Insurance / medical funding dispute',
+        'Insurer approval, cover refusal or medical funding features in the account.',
+        90,
+      )
+    }
+    if (
+      /\b(wheelchair|disabled|disability|blue badge|accessibility|stranded)\b/i.test(t) ||
+      (/\bairport\b/i.test(t) && /\b(access|assistance|check-?in|wheelchair)\b/i.test(t))
+    ) {
+      add(
+        'cons-access',
+        'Disability / access rights',
+        'Disability access, assistance or equal treatment in services/travel.',
+        88,
+      )
+    }
+    if (/\b(festival|concert|day ticket|ticket holders?|advertised artists?|\bgig\b)\b/i.test(t)) {
+      add(
+        'cons-tickets',
+        'Event tickets / advertised services',
+        'Ticketed event or advertised service not matching what was sold.',
+        86,
+      )
+    }
     if (/refund|cancel|return|chargeback/.test(t) && !parkingOnly) {
       add('cons-refund', 'Refund / cancellation', 'Client wants money back or to cancel a contract.', 84)
     }

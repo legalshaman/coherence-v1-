@@ -195,14 +195,25 @@ export function activeDomains(session: SessionState, frames: LegalFrame[] = []):
   if (/\bilr\b|visa|asylum|home office|deport/.test(blob)) domains.add('immigration')
   if (/landlord|tenant|evict|mould|homeless|\brents?\b|tenancy|section\s*21|flatmate|housemate/.test(blob))
     domains.add('housing')
-  if (/employer|dismiss|fired|redundan|wages|pregnant|maternity/.test(blob)) domains.add('employment')
-  if (/debt|bailiff|ccj|creditor|mortgage|repossess/.test(blob)) domains.add('debt')
+  const employmentDomain =
+    /\b(dismiss|fired|sacked|redundan|unfair dismiss|constructive dismiss|unpaid wages|holiday (?:hours|pay)|employment tribunal|acas|pregnant|maternity)\b/i.test(
+      blob,
+    ) ||
+    (/\b(manager|supervisor|boss|line manager)\b/i.test(blob) &&
+      /\b(holiday|shift|hours|appointment|drinking water|wage|pay|grievance)\b/i.test(blob))
+  const antiEmploymentBleed =
+    /\b(insurer|insurance (?:company|claim|policy)|festival|day ticket|wheelchair|airport)\b/i.test(blob) &&
+    !/\b(dismiss|sacked|fired|redundan|holiday hours|holiday pay)\b/i.test(blob)
+  if (employmentDomain && !antiEmploymentBleed) domains.add('employment')
+  if (/debt|bailiff|ccj|creditor|mortgage|repossess/.test(blob) && !/\b(festival|day ticket|concert)\b/i.test(blob))
+    domains.add('debt')
   if (/divorce|custody|child arrangement|domestic abuse|inherit|probate|trust fund|\bctf\b/.test(blob))
     domains.add('family')
   if (
-    /refund|faulty|trader|warranty|consumer|used car|bought .{0,20}(?:car|vehicle)|dealer|garage|fault codes?/.test(
+    (/refund|faulty|trader|warranty|consumer|used car|bought .{0,20}(?:car|vehicle)|dealer|garage|fault codes?|insurer|insurance|festival|day ticket|wheelchair|airport|accessibility/.test(
       blob,
-    ) &&
+    ) ||
+      session.matterType === 'consumer') &&
     !(/\b(car\s*park|parking|pcn|popla)\b/.test(blob) && !/\b(used car|dealer|fault codes?)\b/.test(blob))
   ) {
     domains.add('consumer')

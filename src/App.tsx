@@ -17,7 +17,7 @@ import { OslawView } from './components/OslawView'
 import { SraOrganisationView } from './components/SraOrganisationView'
 import { createInitialSession, senseDetails } from './lib/sense'
 import { summariseToLabel } from './lib/timelineExtract'
-import { nextPrompt } from './lib/questions'
+import { matterClassifierPrompt, nextPrompt } from './lib/questions'
 import { predictiveOptions } from './lib/options'
 import { computeProgress, computeServiceConfidence } from './lib/slots'
 import { isBriefReady } from './lib/brief'
@@ -172,12 +172,19 @@ function applyGapAnswer(promptId: string, value: string, next: SessionState): Se
         ...next,
         events: pushEvent(next.events, summariseToLabel(v), v),
       }
-    case 'matter': {
+    case 'matter':
+    case 'matter_for_services': {
       if (/immig|ilr|visa/.test(lower)) return { ...next, matterType: 'immigration' }
       if (/injur|accident|pi/.test(lower)) return { ...next, matterType: 'personal_injury' }
-      if (/hous|landlord|rent|evict/.test(lower)) return { ...next, matterType: 'housing' }
-      if (/convey|buy|sell|purchase/.test(lower)) return { ...next, matterType: 'conveyancing', mode: 'browse' }
-      if (/employ|job/.test(lower)) return { ...next, matterType: 'employment' }
+      if (/hous|landlord|rent|evict|neighbour|neighbor/.test(lower)) return { ...next, matterType: 'housing' }
+      if (/convey|buy|sell|purchase|home/.test(lower) && /convey|home|flat|house/.test(lower))
+        return { ...next, matterType: 'conveyancing', mode: 'browse' }
+      if (/employ|job|workplace|holiday|manager|shift/.test(lower)) return { ...next, matterType: 'employment' }
+      if (/debt|bailiff|ccj/.test(lower)) return { ...next, matterType: 'debt' }
+      if (/insur|medical funding|ticket|festival|refund|trader|consumer|disability|access|wheelchair/.test(lower))
+        return { ...next, matterType: 'consumer' }
+      if (/family|child|divorce|domestic/.test(lower)) return { ...next, matterType: 'family' }
+      if (/crime|police|arrest/.test(lower)) return { ...next, matterType: 'crime' }
       return { ...next, matterType: 'other' }
     }
     case 'safety':
@@ -219,6 +226,7 @@ export default function App() {
   const [lawyer, setLawyer] = useState<LawyerSession | null>(() => loadLawyerSession())
   const [selectedSraId, setSelectedSraId] = useState<string | null>(null)
   const [pendingSearch, setPendingSearch] = useState<SearchDestination | null>(null)
+  const [resumeSearchAfterMatter, setResumeSearchAfterMatter] = useState<SearchDestination | null>(null)
   const [enrichingSearch, setEnrichingSearch] = useState(false)
   const [confirmedFrameId, setConfirmedFrameId] = useState<string | undefined>()
 
@@ -291,19 +299,34 @@ export default function App() {
 
   function handleAnswer(value: string) {
     setAddingDetail(false)
-    setSession((prev) => {
-      let next = senseDetails(value, prev)
-      next = applyGapAnswer(prompt.id, value, next)
-      if (prompt.id === 'goal' || prompt.id === 'gap_goal' || prompt.id === 'constraint_goal') {
-        next = { ...next, goal: next.goal || value.trim() }
+    const answeredId = prompt.id
+    let next = senseDetails(value, session)
+    next = applyGapAnswer(answeredId, value, next)
+    if (answeredId === 'goal' || answeredId === 'gap_goal' || answeredId === 'constraint_goal') {
+      next = { ...next, goal: next.goal || value.trim() }
+    }
+    next = {
+      ...next,
+      answeredPromptIds: Array.from(new Set([...next.answeredPromptIds, answeredId])),
+    }
+    setSession(next)
+    setPrompt(nextPrompt(next))
+
+    if (
+      (answeredId === 'matter' || answeredId === 'matter_for_services') &&
+      resumeSearchAfterMatter
+    ) {
+      const dest = resumeSearchAfterMatter
+      setResumeSearchAfterMatter(null)
+      if (next.matterType !== 'unknown') {
+        if (next.reformulationOutcome === 'none' && next.rawInputs.length > 0) {
+          setPendingSearch(dest)
+        } else {
+          setPendingSearch(null)
+          setView(dest)
+        }
       }
-      // Leaving complete: mark complete answered so a free-text "add detail" can reopen gaps via new input
-      next = {
-        ...next,
-        answeredPromptIds: Array.from(new Set([...next.answeredPromptIds, prompt.id])),
-      }
-      return next
-    })
+    }
   }
 
   function openNotes(download = false) {
@@ -313,6 +336,20 @@ export default function App() {
   }
 
   function requestSearch(destination: SearchDestination) {
+    if (
+      session.matterType === 'unknown' &&
+      !session.answeredPromptIds.includes('matter_for_services')
+    ) {
+      setResumeSearchAfterMatter(destination)
+      setPendingSearch(null)
+      setView('intake')
+      setPrompt(
+        session.answeredPromptIds.includes('matter')
+          ? matterClassifierPrompt(session, 'matter_for_services')
+          : matterClassifierPrompt(session, 'matter'),
+      )
+      return
+    }
     if (session.reformulationOutcome === 'none' && session.rawInputs.length > 0) {
       setPendingSearch(destination)
       return
